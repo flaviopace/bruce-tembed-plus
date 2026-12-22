@@ -7,6 +7,7 @@
 #include "core/serial_commands/cli.h"
 #include "core/utils.h"
 #include "current_year.h"
+#include "fork_version.h"
 #include "esp32-hal-psram.h"
 #include "esp_heap_caps.h"
 #include "esp_task_wdt.h"
@@ -276,7 +277,7 @@ void boot_screen() {
     tft.drawPixel(0, 0, bruceConfig.bgColor);
     tft.drawCentreString("Bruce", tftWidth / 2, 10, 1);
     tft.setTextSize(FP);
-    tft.drawCentreString(BRUCE_VERSION, tftWidth / 2, 25, 1);
+    tft.drawCentreString(BRUCE_VERSION "  |  " FORK_NAME " v" FORK_VERSION, tftWidth / 2, 28, 1);
     tft.setTextSize(FM);
     tft.drawCentreString(
         "PREDATORY FIRMWARE", tftWidth / 2, tftHeight + 2, 1
@@ -287,12 +288,38 @@ void boot_screen() {
  **  Function: boot_screen_anim
  **  Draw boot screen
  *********************************************************************/
+// Logo of this fork: a radio mast whose waves light up one step at a time.
+static void draw_fork_logo(int step) {
+    const int cx = tftWidth / 2;
+    const int cy = tftHeight / 2 - 40;
+    const uint16_t fg = bruceConfig.priColor;
+    const uint16_t bg = bruceConfig.bgColor;
+
+    if (step == 0) {
+        tft.fillScreen(bg);
+        tft.fillCircle(cx, cy, 7, fg);
+        tft.fillTriangle(cx, cy + 5, cx - 14, cy + 38, cx + 14, cy + 38, fg);
+        tft.setTextColor(fg, bg);
+        tft.setTextSize(3);
+        tft.drawCentreString("T-EMBED+", cx, cy + 48, 1);
+        tft.setTextSize(FM);
+        tft.drawCentreString("SubGHz Edition", cx, cy + 78, 1);
+        tft.setTextSize(FP);
+        tft.drawCentreString("v" FORK_VERSION "  -  based on Bruce " BRUCE_VERSION, cx, cy + 104, 1);
+        return;
+    }
+    const int r = 10 + step * 11;
+    tft.drawArc(cx, cy, r, r - 4, 40, 140, fg, bg);
+    tft.drawArc(cx, cy, r, r - 4, 220, 320, fg, bg);
+}
+
 void boot_screen_anim() {
     boot_screen();
     int i = millis();
     // checks for boot.jpg in SD and LittleFS for customization
     int boot_img = 0;
     bool drawn = false;
+    int logoStep = 0;
     if (sdcardMounted) {
         if (SD.exists("/boot.jpg")) boot_img = 1;
         else if (SD.exists("/boot.gif")) boot_img = 3;
@@ -351,16 +378,7 @@ void boot_screen_anim() {
                 bruceConfig.priColor
             );
         if (!boot_img && (millis() - i > 3400) && (millis() - i) < 3600) tft.fillScreen(bruceConfig.bgColor);
-        if (!boot_img && (millis() - i > 3600))
-            tft.drawXBitmap(
-                (tftWidth - 238) / 2,
-                (tftHeight - 133) / 2,
-                bits,
-                bits_width,
-                bits_height,
-                bruceConfig.bgColor,
-                bruceConfig.priColor
-            );
+        if (!boot_img && logoStep <= 3 && (millis() - i > 3600 + logoStep * 400)) draw_fork_logo(logoStep++);
 #endif
         if (check(AnyKeyPress)) // If any key or M5 key is pressed, it'll jump the boot screen
         {

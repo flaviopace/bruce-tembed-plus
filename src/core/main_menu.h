@@ -7,12 +7,18 @@
 #include "menu_items/ClockMenu.h"
 #include "menu_items/ConfigMenu.h"
 #include "menu_items/ConnectMenu.h"
+#if !defined(FORK_SLIM)
 #include "menu_items/EthernetMenu.h"
 #include "menu_items/FMMenu.h"
+#endif
 #include "menu_items/FileMenu.h"
+#if !defined(FORK_SLIM)
 #include "menu_items/GpsMenu.h"
+#endif
 #include "menu_items/IRMenu.h"
+#if !defined(FORK_SLIM)
 #include "menu_items/LoRaMenu.h"
+#endif
 #include "menu_items/NRF24.h"
 #include "menu_items/OthersMenu.h"
 #include "menu_items/RFIDMenu.h"
@@ -27,8 +33,10 @@ public:
     ClockMenu clockMenu;
     ConnectMenu connectMenu;
     ConfigMenu configMenu;
+#if !defined(FORK_SLIM)
     FMMenu fmMenu;
     GpsMenu gpsMenu;
+#endif
     IRMenu irMenu;
     NRF24Menu nrf24Menu;
     OthersMenu othersMenu;
@@ -37,8 +45,10 @@ public:
     ScriptsMenu scriptsMenu;
     WifiMenu wifiMenu;
 #if !defined(LITE_VERSION)
+#if !defined(FORK_SLIM)
     LoRaMenu loraMenu;
     EthernetMenu ethernetMenu;
+#endif
     WireToolsMenu wireToolsMenu;
 #endif
 

@@ -5,21 +5,23 @@
 
 MainMenu::MainMenu() {
     _menuItems = {
+        &rfMenu, // Sub-GHz first in this fork
         &wifiMenu,
         &bleMenu,
-        &rfMenu,
         &nrf24Menu,
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(FORK_SLIM)
         &loraMenu,
 #endif
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(FORK_SLIM)
         &fmMenu,
 #endif
         &irMenu,
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(FORK_SLIM)
         &ethernetMenu,
 #endif
+#if !defined(FORK_SLIM)
         &gpsMenu,
+#endif
         &rfidMenu,
         &fileMenu,
 #if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)

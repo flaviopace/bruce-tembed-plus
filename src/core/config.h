@@ -103,12 +103,7 @@ public:
     uint16_t badUSBBLEKeyDelay = 10;
     bool badUSBBLEShowOutput = true;
 
-#if defined(T_EMBED_1101)
-    // Need external modules on this board. Restore them in Config > Hide/Show Apps.
-    std::vector<String> disabledMenus = {"GPS", "LoRa", "Ethernet", "FM"};
-#else
     std::vector<String> disabledMenus = {};
-#endif
 
     std::vector<QrCodeEntry> qrCodes = {
         {"Bruce AP",   "WIFI:T:WPA;S:BruceNet;P:brucenet;;"},

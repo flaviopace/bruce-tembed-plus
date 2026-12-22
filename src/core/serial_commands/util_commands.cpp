@@ -1,4 +1,5 @@
 #include "util_commands.h"
+#include "fork_version.h"
 #include "core/main_menu.h"
 #include "core/sd_functions.h"
 #include "core/utils.h" // to return optionsJSON
@@ -99,6 +100,7 @@ uint32_t freeCallback(cmd *c) {
 uint32_t infoCallback(cmd *c) {
     serialDevice->print("Bruce v");
     serialDevice->println(BRUCE_VERSION);
+    serialDevice->println(FORK_NAME " v" FORK_VERSION);
     serialDevice->println(GIT_COMMIT_HASH);
     serialDevice->print("SDK: ");
     serialDevice->println(ESP.getSdkVersion());

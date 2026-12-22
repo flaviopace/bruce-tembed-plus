@@ -4,8 +4,10 @@
 #include "display.h" // using displayRedStripe as error msg
 #include "modules/badusb_ble/ducky_typer.h"
 #include "modules/bjs_interpreter/interpreter.h"
+#if !defined(FORK_SLIM)
 #include "modules/gps/wdgwars.h"
 #include "modules/gps/wigle.h"
+#endif
 #include "modules/ir/TV-B-Gone.h"
 #include "modules/ir/custom_ir.h"
 #include "modules/others/audio.h"
@@ -767,6 +769,7 @@ String loopSD(FS &fs, bool filePicker, const String &allowed_ext, String rootPat
                                                      if (readSubFile(&fs, filepath, data)) txSubFile(data);
                                                  }});
             if (filepath.endsWith(".csv")) {
+#if !defined(FORK_SLIM)
                 options.insert(options.begin(), {"Wigle Upload", [&]() {
                                                      delay(200);
                                                      Wigle wigle;
@@ -787,6 +790,7 @@ String loopSD(FS &fs, bool filePicker, const String &allowed_ext, String rootPat
                                                      WDGoWars wdg;
                                                      wdg.upload_all(&fs, Folder);
                                                  }});
+#endif
             }
 #if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)
             if (filepath.endsWith(".bjs") || filepath.endsWith(".js")) {
