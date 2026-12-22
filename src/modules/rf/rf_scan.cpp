@@ -15,6 +15,10 @@
 #include <sstream>
 
 #define RF_SCAN_LOCK_TIMEOUT_MS 10000 // resume hopping when a locked frequency stays silent
+#define RF_SCAN_PRIORITY_EVERY 8 // hops between two visits to a priority frequency
+#define RF_SCAN_REFINE_MHZ 1.0f  // neighbours compared before locking
+#define RF_SCAN_REFINE_ROUNDS 3
+#define RF_SCAN_PEAK_HOLD_MS 2000 // keep the last signal heard on the status row
 #define RF_M5_SCAN_COOLDOWN_MS 500
 #define RF_M5_SCAN_DUPLICATE_MS 1500
 #define RF_M5_SCAN_RESYNC_MS 20
@@ -218,18 +222,53 @@ void RFScan::init_freqs() {
     _try = 0;
 }
 
-bool RFScan::fast_scan() {
+// Most common frequencies for European remotes: visited more often than the others.
+static const float rf_priority_freqs[] = {433.920f, 868.350f};
 
-    if (idx < range_limits[bruceConfigPins.rfScanRange][0] ||
-        idx > range_limits[bruceConfigPins.rfScanRange][1]) {
-        idx = range_limits[bruceConfigPins.rfScanRange][0];
+// Next frequency to probe: walks the whole range and, every few hops, goes back to
+// one of the priority frequencies that belong to that range.
+float RFScan::next_scan_frequency() {
+    const int *limits = range_limits[bruceConfigPins.rfScanRange];
+    if (++hopCount >= RF_SCAN_PRIORITY_EVERY) {
+        hopCount = 0;
+        const int count = sizeof(rf_priority_freqs) / sizeof(rf_priority_freqs[0]);
+        for (int i = 0; i < count; i++) {
+            float mhz = rf_priority_freqs[priorityIdx];
+            priorityIdx = (priorityIdx + 1) % count;
+            if (mhz >= subghz_frequency_list[limits[0]] && mhz <= subghz_frequency_list[limits[1]]) return mhz;
+        }
     }
-    float checkFrequency = subghz_frequency_list[idx];
+    if (idx < limits[0] || idx > limits[1]) idx = limits[0];
+    return subghz_frequency_list[idx++];
+}
+
+// A strong transmitter is also heard on nearby frequencies, and the priority ones are
+// probed more often: compare the neighbours so the lock lands on the strongest.
+float RFScan::refine_frequency(float mhz, int bestRssi) {
+    const int *limits = range_limits[bruceConfigPins.rfScanRange];
+    float best = mhz;
+    for (int round = 0; round < RF_SCAN_REFINE_ROUNDS; round++) {
+        for (int i = limits[0]; i <= limits[1]; i++) {
+            float candidate = subghz_frequency_list[i];
+            if (fabsf(candidate - mhz) > RF_SCAN_REFINE_MHZ) continue;
+            setMHZ(candidate);
+            vTaskDelay(5 / portTICK_PERIOD_MS);
+            int level = ELECHOUSE_cc1101.getRssi();
+            if (level > bestRssi) {
+                bestRssi = level;
+                best = candidate;
+            }
+        }
+    }
+    return best;
+}
+
+bool RFScan::fast_scan() {
+    float checkFrequency = next_scan_frequency();
     setMHZ(checkFrequency);
     tft.drawPixel(0, 0, 0); // To make sure CC1101 shared with TFT works properly
     vTaskDelay(5 / portTICK_PERIOD_MS);
     rssi = ELECHOUSE_cc1101.getRssi();
-    draw_live_frequency(checkFrequency);
     if (rssi > rssiThreshold) {
         _freqs[_try].freq = checkFrequency;
         _freqs[_try].rssi = rssi;
@@ -240,9 +279,11 @@ bool RFScan::fast_scan() {
                 if (_freqs[i].rssi > _freqs[max_index].rssi) { max_index = i; }
             }
 
-            if (!autoResume) bruceConfigPins.setRfFreq(_freqs[max_index].freq, 1); // change to fixed frequency
-            frequency = _freqs[max_index].freq;
+            float found = refine_frequency(_freqs[max_index].freq, _freqs[max_index].rssi);
+            if (!autoResume) bruceConfigPins.setRfFreq(found, 1); // change to fixed frequency
+            frequency = found;
             lockedAtMs = millis();
+            peakFreq = 0;
             setMHZ(frequency);
             Serial.println("Frequency Found: " + String(frequency));
             // Stop RMT before resetting the radio and its shared pins.
@@ -252,7 +293,7 @@ bool RFScan::fast_scan() {
             return true;
         }
     }
-    ++idx;
+    update_scan_status(checkFrequency);
     return false;
 }
 
@@ -526,7 +567,7 @@ void RFScan::move_selection(int step) {
 
 String RFScan::capture_label(int index) const {
     const RfCodes &c = captures[index].code;
-    String out = String(index + 1) + ". ";
+    String out = String(index + 1) + ". " + String(captures[index].freq) + " ";
 
     if (c.fix != 0) { // KeeLoq rolling code
         out += "KeeLoq " + c.mf_name;
@@ -647,44 +688,58 @@ void RFScan::draw_capture_list() {
     listDirty = false;
     std::vector<String> labels;
     for (size_t i = 0; i < captures.size(); ++i) labels.push_back(capture_label(i));
-    String modeLabel = !ReadRAW ? "Decode" : (codesOnly ? "RAW+CRC" : "RAW");
-    String freqLabel = bruceConfigPins.rfFxdFreq
-                           ? "Listening " + String(bruceConfigPins.rfFreq) + "MHz"
-                       : frequency > 0
-                           ? "Locked " + String(frequency) + "MHz"
-                           : String(subghz_frequency_ranges[bruceConfigPins.rfScanRange]);
+    String status = scan_status();
+    lastStatus = status;
     rf_draw_capture_list(
-        title, freqLabel + " " + modeLabel + (autoSave ? " A" : ""),
+        title, status,
         captures.empty() ? "[SEL] Scan options" : "[SEL] Signal menu",
         labels, selected, scrollOffset, _MAX_CAPTURED
     );
+    if (!bruceConfigPins.rfFxdFreq && frequency > 0) draw_status_line(status, true);
 }
 
-// Shows the frequency being probed by the fast scan on the status row. A hop takes
-// ~5ms, so only some hops are drawn: the text stays readable and the sweep fast.
-void RFScan::draw_live_frequency(float mhz) {
-    if (millis() - lastLiveDrawMs < 150) return;
-    lastLiveDrawMs = millis();
+// Status row text: what the receiver is doing right now.
+String RFScan::scan_status() const {
+    String mode = !ReadRAW ? " Decode" : (codesOnly ? " RAW+CRC" : " RAW");
+    if (autoSave) mode += " A";
+    if (bruceConfigPins.rfFxdFreq) return "Listening " + String(bruceConfigPins.rfFreq) + " MHz" + mode;
+    if (frequency > 0) return "Locked " + String(frequency) + " MHz" + mode;
+    return "Scanning " + String(subghz_frequency_ranges[bruceConfigPins.rfScanRange]) + mode;
+}
 
-    char text[40];
-    snprintf(
-        text,
-        sizeof(text),
-        "Scan %.2fMHz %ddBm hit %d/%d",
-        mhz,
-        rssi,
-        (int)_try,
-        _MAX_TRIES
-    );
+void RFScan::draw_status_line(const String &text, bool highlight) {
     // Leave room for the capture counter; pad to erase the previous text.
-    int maxChars = (tftWidth - 2 * BORDER_PAD_X) / (FP * LW) - 7;
-    String line = text;
-    while ((int)line.length() < maxChars) line += ' ';
-    if ((int)line.length() > maxChars) line = line.substring(0, max(0, maxChars));
+    int maxChars = max(0, (tftWidth - 2 * BORDER_PAD_X) / (FP * LW) - 7);
+    String line = text.substring(0, maxChars);
+    if (!highlight)
+        while ((int)line.length() < maxChars) line += ' ';
 
+    uint16_t fg = highlight ? bruceConfig.bgColor : getColorVariation(bruceConfig.priColor);
+    uint16_t bg = highlight ? bruceConfig.priColor : bruceConfig.bgColor;
     tft.setTextSize(FP);
-    tft.setTextColor(getColorVariation(bruceConfig.priColor), bruceConfig.bgColor);
+    tft.setTextColor(fg, bg);
     tft.drawString(line, BORDER_PAD_X, BORDER_PAD_Y + FM * LH + 4, SMOOTH_FONT);
+}
+
+// The scan hops every ~5ms, far too fast to read, so only frequencies where something
+// was heard are shown: the strongest one, held on screen for a while.
+void RFScan::update_scan_status(float mhz) {
+    unsigned long now = millis();
+    if (peakFreq > 0 && now - peakMs > RF_SCAN_PEAK_HOLD_MS) peakFreq = 0;
+    if (rssi > rssiThreshold && (peakFreq <= 0 || rssi >= peakRssi)) {
+        peakFreq = mhz;
+        peakRssi = rssi;
+        peakMs = now;
+    }
+    if (now - lastStatusMs < 100) return;
+    lastStatusMs = now;
+
+    String text = peakFreq > 0 ? "Signal " + String(peakFreq) + " MHz " + String(peakRssi) + "dBm " +
+                                     String((int)_try) + "/" + String(_MAX_TRIES)
+                               : scan_status();
+    if (text == lastStatus) return;
+    lastStatus = text;
+    draw_status_line(text, false);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////

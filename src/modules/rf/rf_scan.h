@@ -81,7 +81,14 @@ private:
     int selected = 0;
     int scrollOffset = 0;
     bool listDirty = true;
-    unsigned long lastLiveDrawMs = 0;
+    int hopCount = 0; // hops since the last priority frequency
+    int priorityIdx = 0;
+    // Strongest signal heard recently by the range scan, shown on the status row.
+    float peakFreq = 0.f;
+    int peakRssi = 0;
+    unsigned long peakMs = 0;
+    unsigned long lastStatusMs = 0;
+    String lastStatus = "";
 
     /////////////////////////////////////////////////////////////////////////////////////
     // State management
@@ -113,9 +120,13 @@ private:
     void enable_receive();
     void init_freqs();
     bool fast_scan();
+    float next_scan_frequency();
+    float refine_frequency(float mhz, int bestRssi);
     void move_selection(int step);
     void draw_capture_list();
-    void draw_live_frequency(float mhz);
+    String scan_status() const;
+    void draw_status_line(const String &text, bool highlight);
+    void update_scan_status(float mhz);
     String capture_label(int index) const;
 };
 
