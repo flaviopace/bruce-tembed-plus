@@ -1,4 +1,5 @@
 #include "sd_functions.h"
+#include "utils.h" // homeRequested()
 #include "bus_HAL.h"
 #include "display.h" // using displayRedStripe as error msg
 #include "modules/badusb_ble/ducky_typer.h"
@@ -657,6 +658,8 @@ String loopSD(FS &fs, bool filePicker, const String &allowed_ext, String rootPat
             rebuildSdOptions();
         }
         index = loopOptions(sdOptions, MENU_TYPE_REGULAR, "", index, false, true, PAGE_JUMP_SIZE, false);
+
+        if (homeRequested()) break;
 
         if (index < 0) { // ESC
         BACK_FOLDER:

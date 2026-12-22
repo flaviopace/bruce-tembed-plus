@@ -4,6 +4,10 @@
 #include <Wire.h>
 void backToMenu();
 void addOptionToMainMenu();
+// "Go home": unwinds every nested menu up to the main menu (see loopOptions()).
+void requestHome();
+bool homeRequested();
+void clearHomeRequest();
 int getBattery() __attribute__((weak));
 void updateClockTimezone();
 #if !defined(HAS_RTC)

@@ -548,6 +548,12 @@ int loopOptions(
 ) {
     if (options.empty()) return -1;
 
+    if (menuType == MENU_TYPE_MAIN) clearHomeRequest();
+    else if (homeRequested()) {
+        vTaskDelay(10 / portTICK_PERIOD_MS); // callers may loop until they notice the exit
+        return -1;
+    }
+
     bool useTapToSelect = menuType == MENU_TYPE_REGULAR ||
                           (bruceConfig.mainMenuStyle == MAIN_MENU_GRID && menuType == MENU_TYPE_MAIN);
     if (menuType == MENU_TYPE_SUBMENU) {
@@ -581,6 +587,22 @@ int loopOptions(
         int firstEnabled = findFirstEnabled();
         if (firstEnabled < 0) return -1;
         index = firstEnabled;
+    }
+
+    // Every nested menu offers "Main Menu" as its last entry. It is appended here and
+    // removed before returning, because callers may rely on options.size().
+    int homeIndex = -1;
+    bool homeAppended = false;
+    int chosenIndex = -1;
+    if (menuType != MENU_TYPE_MAIN && !interpreter) {
+        for (size_t i = 0; i < options.size(); i++) {
+            if (options[i].label == "Main Menu") homeIndex = static_cast<int>(i);
+        }
+        if (homeIndex < 0) {
+            options.push_back({"Main Menu", []() {}});
+            homeIndex = static_cast<int>(options.size()) - 1;
+            homeAppended = true;
+        }
     }
 
     Opt_Coord coord;
@@ -890,12 +912,27 @@ int loopOptions(
             }
             if (chosen >= options.size() || !options[chosen].enabled) continue;
             Serial.println("Selected: " + String(options[chosen].label));
-            options[chosen].operation();
+            chosenIndex = chosen;
             break;
         }
         // interpreter_start -> running the interpreter
         // interpreter -> loopOptions helper inside the Javascript
         if (interpreter_state > 0 && !interpreter) { break; }
+    }
+
+    // Restore the caller's list before running the action, which may rebuild it.
+    if (homeAppended) {
+        options.pop_back();
+        if (index >= static_cast<int>(options.size())) index = -1;
+    }
+    if (chosenIndex >= 0) {
+        bool goHome = chosenIndex == homeIndex;
+        if (!(goHome && homeAppended)) {
+            // Copied: the action may reassign the vector that owns it.
+            std::function<void()> operation = options[chosenIndex].operation;
+            operation();
+        }
+        if (goHome) requestHome();
     }
 
     RotaryNetSteps = 0; // reset rotary steps to avoid unexpected jumps in the next menu

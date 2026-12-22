@@ -985,6 +985,7 @@ void setClock() {
 
         hr = loopOptions(options, MENU_TYPE_SUBMENU, "Set Hour");
         options.clear();
+        if (hr < 0) return; // cancelled: keep the current time
 
         for (int i = 0; i < 60; i++) {
             String tmp = String(i < 10 ? "0" : "") + String(i);
@@ -993,13 +994,14 @@ void setClock() {
 
         mn = loopOptions(options, MENU_TYPE_SUBMENU, "Set Minute");
         options.clear();
+        if (mn < 0) return;
 
         options = {
             {"AM", [&]() { am = 0; } },
             {"PM", [&]() { am = 12; }},
         };
 
-        loopOptions(options);
+        if (loopOptions(options) < 0) return;
 
 #if defined(HAS_RTC)
         TimeStruct.Hours = hr + am;

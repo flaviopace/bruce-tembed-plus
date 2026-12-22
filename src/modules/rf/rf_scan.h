@@ -62,6 +62,10 @@ private:
     bool ReadRAW = true;
     bool codesOnly = false;
     bool autoSave = false;
+    // Range scan only: go back to hopping after a capture (or a timeout) instead of
+    // turning the frequency that was found into the fixed one.
+    bool autoResume = true;
+    unsigned long lockedAtMs = 0;
     char hexString[64];
     float frequency = 0.f;
     uint8_t _try = 0;
@@ -77,6 +81,7 @@ private:
     int selected = 0;
     int scrollOffset = 0;
     bool listDirty = true;
+    unsigned long lastLiveDrawMs = 0;
 
     /////////////////////////////////////////////////////////////////////////////////////
     // State management
@@ -110,6 +115,7 @@ private:
     bool fast_scan();
     void move_selection(int step);
     void draw_capture_list();
+    void draw_live_frequency(float mhz);
     String capture_label(int index) const;
 };
 

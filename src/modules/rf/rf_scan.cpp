@@ -3,6 +3,7 @@
 #include "core/scrollableTextArea.h"
 #include "core/sd_functions.h"
 #include "core/type_convertion.h"
+#include "core/utils.h"
 #include "protocols/rf_presets.h"
 #include "protocols/rf_fsk_receive_profile.h"
 #include "protocols/rf_raw_capture.h"
@@ -13,6 +14,7 @@
 #include <globals.h>
 #include <sstream>
 
+#define RF_SCAN_LOCK_TIMEOUT_MS 10000 // resume hopping when a locked frequency stays silent
 #define RF_M5_SCAN_COOLDOWN_MS 500
 #define RF_M5_SCAN_DUPLICATE_MS 1500
 #define RF_M5_SCAN_RESYNC_MS 20
@@ -72,7 +74,9 @@ void RFScan::setup() {
     exitRequested = false;
     initFailed = false;
 
-    if (!initRfModule("rx", bruceConfigPins.rfFreq)) {
+    // While locked by the range scan, listen on the frequency it found.
+    bool locked = !bruceConfigPins.rfFxdFreq && frequency > 0;
+    if (!initRfModule("rx", locked ? frequency : bruceConfigPins.rfFreq)) {
         initFailed = true;
         return;
     }
@@ -116,6 +120,7 @@ bool RFScan::handle_list_input() {
         returnToMenu = false;
         if (captures.empty()) open_scan_options();
         else open_signal_menu(selected);
+        if (homeRequested()) exitRequested = true;
         if (exitRequested) {
             RF_DBG("RFScan exit after options");
             return true;
@@ -149,6 +154,7 @@ void RFScan::loop() {
         }
 
         if (bruceConfigPins.rfFxdFreq) frequency = bruceConfigPins.rfFreq;
+        else if (frequency > 0 && millis() - lockedAtMs > RF_SCAN_LOCK_TIMEOUT_MS) frequency = 0;
         if (frequency <= 0) init_freqs();
 
         // Do not leave an armed RMT receiver attached while frequency hunting
@@ -223,6 +229,7 @@ bool RFScan::fast_scan() {
     tft.drawPixel(0, 0, 0); // To make sure CC1101 shared with TFT works properly
     vTaskDelay(5 / portTICK_PERIOD_MS);
     rssi = ELECHOUSE_cc1101.getRssi();
+    draw_live_frequency(checkFrequency);
     if (rssi > rssiThreshold) {
         _freqs[_try].freq = checkFrequency;
         _freqs[_try].rssi = rssi;
@@ -233,8 +240,9 @@ bool RFScan::fast_scan() {
                 if (_freqs[i].rssi > _freqs[max_index].rssi) { max_index = i; }
             }
 
-            bruceConfigPins.setRfFreq(_freqs[max_index].freq, 1); // change to fixed frequency
+            if (!autoResume) bruceConfigPins.setRfFreq(_freqs[max_index].freq, 1); // change to fixed frequency
             frequency = _freqs[max_index].freq;
+            lockedAtMs = millis();
             setMHZ(frequency);
             Serial.println("Frequency Found: " + String(frequency));
             // Stop RMT before resetting the radio and its shared pins.
@@ -641,13 +649,42 @@ void RFScan::draw_capture_list() {
     for (size_t i = 0; i < captures.size(); ++i) labels.push_back(capture_label(i));
     String modeLabel = !ReadRAW ? "Decode" : (codesOnly ? "RAW+CRC" : "RAW");
     String freqLabel = bruceConfigPins.rfFxdFreq
-                           ? String(bruceConfigPins.rfFreq) + "MHz"
+                           ? "Listening " + String(bruceConfigPins.rfFreq) + "MHz"
+                       : frequency > 0
+                           ? "Locked " + String(frequency) + "MHz"
                            : String(subghz_frequency_ranges[bruceConfigPins.rfScanRange]);
     rf_draw_capture_list(
         title, freqLabel + " " + modeLabel + (autoSave ? " A" : ""),
         captures.empty() ? "[SEL] Scan options" : "[SEL] Signal menu",
         labels, selected, scrollOffset, _MAX_CAPTURED
     );
+}
+
+// Shows the frequency being probed by the fast scan on the status row. A hop takes
+// ~5ms, so only some hops are drawn: the text stays readable and the sweep fast.
+void RFScan::draw_live_frequency(float mhz) {
+    if (millis() - lastLiveDrawMs < 150) return;
+    lastLiveDrawMs = millis();
+
+    char text[40];
+    snprintf(
+        text,
+        sizeof(text),
+        "Scan %.2fMHz %ddBm hit %d/%d",
+        mhz,
+        rssi,
+        (int)_try,
+        _MAX_TRIES
+    );
+    // Leave room for the capture counter; pad to erase the previous text.
+    int maxChars = (tftWidth - 2 * BORDER_PAD_X) / (FP * LW) - 7;
+    String line = text;
+    while ((int)line.length() < maxChars) line += ' ';
+    if ((int)line.length() > maxChars) line = line.substring(0, max(0, maxChars));
+
+    tft.setTextSize(FP);
+    tft.setTextColor(getColorVariation(bruceConfig.priColor), bruceConfig.bgColor);
+    tft.drawString(line, BORDER_PAD_X, BORDER_PAD_Y + FM * LH + 4, SMOOTH_FONT);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////
@@ -694,6 +731,11 @@ void RFScan::open_scan_options() {
             options.emplace_back("Range", [&]() { action = RANGE; });
         if (bruceConfigPins.rfModule == CC1101_SPI_MODULE && !bruceConfigPins.rfFxdFreq)
             options.emplace_back("Threshold", [&]() { action = THRESHOLD; });
+        if (bruceConfigPins.rfModule == CC1101_SPI_MODULE && !bruceConfigPins.rfFxdFreq)
+            options.emplace_back(autoResume ? "After = Resume" : "After = Stay", [&]() {
+                autoResume = !autoResume;
+                reopen = true;
+            });
 
         if (ReadRAW) options.emplace_back("Mode = RAW", [&]() {
             ReadRAW = false;

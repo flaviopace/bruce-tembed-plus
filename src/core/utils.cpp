@@ -25,6 +25,26 @@ while(1) {
 
 void backToMenu() { returnToMenu = true; }
 
+// While a home request is pending, loopOptions() dismisses every nested menu as if
+// Esc had been pressed. The request expires on its own, so a feature that keeps
+// running after its menu closes can still open its menus later.
+#define HOME_REQUEST_TIMEOUT_MS 3000
+static bool homePending = false;
+static unsigned long homeRequestedAt = 0;
+
+void requestHome() {
+    returnToMenu = true;
+    homePending = true;
+    homeRequestedAt = millis();
+}
+
+bool homeRequested() {
+    if (homePending && millis() - homeRequestedAt > HOME_REQUEST_TIMEOUT_MS) homePending = false;
+    return homePending;
+}
+
+void clearHomeRequest() { homePending = false; }
+
 void addOptionToMainMenu() {
     returnToMenu = false;
     options.push_back({"Main Menu", backToMenu});
