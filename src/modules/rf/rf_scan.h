@@ -40,7 +40,8 @@ public:
     /////////////////////////////////////////////////////////////////////////////////////
     // Constructor
     /////////////////////////////////////////////////////////////////////////////////////
-    RFScan();
+    // startFreq > 0: listen only there, without touching the saved range.
+    explicit RFScan(float startFreq = 0.f);
     ~RFScan();
 
     /////////////////////////////////////////////////////////////////////////////////////
@@ -66,6 +67,7 @@ private:
     // turning the frequency that was found into the fixed one.
     bool autoResume = true;
     unsigned long lockedAtMs = 0;
+    float pinnedFreq = 0.f;
     char hexString[64];
     float frequency = 0.f;
     uint8_t _try = 0;
@@ -110,6 +112,7 @@ private:
     void replay_signal(int index, bool asRaw = false);
     void save_signal(int index, bool asRaw = false);
     void show_signal_info(int index);
+    void draw_signal_card(int index);
     void reset_signals();
     void set_threshold();
     // void set_range(); // Using similar function from rf_utils.h

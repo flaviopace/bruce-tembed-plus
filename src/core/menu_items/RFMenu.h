@@ -14,6 +14,8 @@ public:
 
 private:
     void configMenu(void);
+    void analyzeMenu(void);
+    void moreMenu(void);
 };
 
 #endif

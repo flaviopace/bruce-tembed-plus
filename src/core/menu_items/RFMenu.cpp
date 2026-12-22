@@ -4,6 +4,7 @@
 #include "core/utils.h"
 #include "modules/rf/record.h"
 #include "modules/rf/rf_bruteforce.h"
+#include "modules/rf/rf_finder.h"
 #include "modules/rf/rf_jammer.h"
 #include "modules/rf/rf_listen.h"
 #include "modules/rf/rf_scan.h"
@@ -15,24 +16,20 @@
 
 void RFMenu::optionsMenu() {
     options = {
-        {"Scan/copy",       [=]() { RFScan(); }       },
 #if !defined(LITE_VERSION)
-        {"ProtoPirate",     rf_protopirate            },
-        {"Record RAW",      rf_raw_record             }, // Pablo-Ortiz-Lopez
-        {"Custom SubGhz",   sendCustomRF              },
+        {"Frequency Finder", rf_frequency_finder        },
 #endif
-        {"Spectrum",        rf_spectrum               },
+        {"Scan/copy",        [=]() { RFScan(); }        },
 #if !defined(LITE_VERSION)
-        {"RSSI Spectrum",   rf_CC1101_rssi            }, // @Pirata
-        {"SquareWave Spec", rf_SquareWave             }, // @Pirata
-        {"Spectogram",      rf_waterfall              }, // dev_eclipse
-#if defined(RF_LISTEN_H)
-        {"Listen",          rf_listen                 }, // dev_eclipse
+        {"Record RAW",       rf_raw_record              }, // Pablo-Ortiz-Lopez
+        {"Custom SubGhz",    sendCustomRF               },
 #endif
-        {"Bruteforce",      rf_bruteforce             }, // dev_eclipse
-        {"Jammer",          [=]() { RFJammer(true); } },
+        {"Analyze",          [this]() { analyzeMenu(); }},
+#if !defined(LITE_VERSION)
+        {"More",             [this]() { moreMenu(); }   },
+        {"Jammer",           [=]() { RFJammer(true); }  },
 #endif
-        {"Config",          [this]() { configMenu(); }},
+        {"Config",           [this]() { configMenu(); } },
     };
     addOptionToMainMenu();
 
@@ -42,6 +39,35 @@ void RFMenu::optionsMenu() {
     else txt += " Tx: " + String(bruceConfigPins.rfTx) + " Rx: " + String(bruceConfigPins.rfRx);
 
     loopOptions(options, MENU_TYPE_SUBMENU, txt.c_str());
+}
+
+void RFMenu::analyzeMenu() {
+    options = {
+        {"Spectrum",        rf_spectrum                 },
+#if !defined(LITE_VERSION)
+        {"RSSI Spectrum",   rf_CC1101_rssi              }, // @Pirata
+        {"SquareWave Spec", rf_SquareWave               }, // @Pirata
+        {"Spectogram",      rf_waterfall                }, // dev_eclipse
+#if defined(RF_LISTEN_H)
+        {"Listen",          rf_listen                   }, // dev_eclipse
+#endif
+#endif
+        {"Back",            [this]() { optionsMenu(); } },
+    };
+
+    loopOptions(options, MENU_TYPE_SUBMENU, "RF Analyze");
+}
+
+void RFMenu::moreMenu() {
+#if !defined(LITE_VERSION)
+    options = {
+        {"ProtoPirate", rf_protopirate             },
+        {"Bruteforce",  rf_bruteforce              }, // dev_eclipse
+        {"Back",        [this]() { optionsMenu(); }},
+    };
+
+    loopOptions(options, MENU_TYPE_SUBMENU, "RF More");
+#endif
 }
 
 void RFMenu::configMenu() {

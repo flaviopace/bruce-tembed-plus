@@ -9,6 +9,7 @@
 #include "protocols/rf_raw_capture.h"
 #include "protocols/rf_config.h"   // RF_DBG
 #include "protocols/rf_registry.h" // rf_flipper_protocol_name
+#include "rf_finder.h"
 #include "rf_send.h"
 #include "protocols/rf_protocol_engine.h"
 #include <globals.h>
@@ -61,7 +62,8 @@ static bool rf_m5_raw_is_plausible(bool hasCrc, int rawBits, int rawTe) {
     return hasCrc && rawBits >= RF_M5_RAW_MIN_BITS && rawTe >= RF_M5_RAW_MIN_TE_US;
 }
 
-RFScan::RFScan() {
+RFScan::RFScan(float startFreq) : pinnedFreq(startFreq) {
+    frequency = startFreq;
     if (bruceConfigPins.rfModule == M5_RF_MODULE) ReadRAW = false;
     setup();
     if (!initFailed) loop();
@@ -79,7 +81,8 @@ void RFScan::setup() {
     initFailed = false;
 
     // While locked by the range scan, listen on the frequency it found.
-    bool locked = !bruceConfigPins.rfFxdFreq && frequency > 0;
+    bool locked = pinnedFreq > 0 || (!bruceConfigPins.rfFxdFreq && frequency > 0);
+    if (pinnedFreq > 0) frequency = pinnedFreq;
     if (!initRfModule("rx", locked ? frequency : bruceConfigPins.rfFreq)) {
         initFailed = true;
         return;
@@ -92,7 +95,7 @@ void RFScan::setup() {
     }
     if (bruceConfigPins.rfModule != CC1101_SPI_MODULE) { bruceConfigPins.setRfFxdFreq(1); }
 
-    if (bruceConfigPins.rfFxdFreq) frequency = bruceConfigPins.rfFreq;
+    if (bruceConfigPins.rfFxdFreq && pinnedFreq <= 0) frequency = bruceConfigPins.rfFreq;
 
     listDirty = true;
     draw_capture_list();
@@ -157,7 +160,8 @@ void RFScan::loop() {
             continue;
         }
 
-        if (bruceConfigPins.rfFxdFreq) frequency = bruceConfigPins.rfFreq;
+        if (pinnedFreq > 0) frequency = pinnedFreq;
+        else if (bruceConfigPins.rfFxdFreq) frequency = bruceConfigPins.rfFreq;
         else if (frequency > 0 && millis() - lockedAtMs > RF_SCAN_LOCK_TIMEOUT_MS) frequency = 0;
         if (frequency <= 0) init_freqs();
 
@@ -251,7 +255,7 @@ float RFScan::refine_frequency(float mhz, int bestRssi) {
         for (int i = limits[0]; i <= limits[1]; i++) {
             float candidate = subghz_frequency_list[i];
             if (fabsf(candidate - mhz) > RF_SCAN_REFINE_MHZ) continue;
-            setMHZ(candidate);
+            rf_hop(candidate);
             vTaskDelay(5 / portTICK_PERIOD_MS);
             int level = ELECHOUSE_cc1101.getRssi();
             if (level > bestRssi) {
@@ -265,7 +269,7 @@ float RFScan::refine_frequency(float mhz, int bestRssi) {
 
 bool RFScan::fast_scan() {
     float checkFrequency = next_scan_frequency();
-    setMHZ(checkFrequency);
+    rf_hop(checkFrequency);
     tft.drawPixel(0, 0, 0); // To make sure CC1101 shared with TFT works properly
     vTaskDelay(5 / portTICK_PERIOD_MS);
     rssi = ELECHOUSE_cc1101.getRssi();
@@ -695,13 +699,14 @@ void RFScan::draw_capture_list() {
         captures.empty() ? "[SEL] Scan options" : "[SEL] Signal menu",
         labels, selected, scrollOffset, _MAX_CAPTURED
     );
-    if (!bruceConfigPins.rfFxdFreq && frequency > 0) draw_status_line(status, true);
+    if (pinnedFreq <= 0 && !bruceConfigPins.rfFxdFreq && frequency > 0) draw_status_line(status, true);
 }
 
 // Status row text: what the receiver is doing right now.
 String RFScan::scan_status() const {
     String mode = !ReadRAW ? " Decode" : (codesOnly ? " RAW+CRC" : " RAW");
     if (autoSave) mode += " A";
+    if (pinnedFreq > 0) return "Listening " + String(pinnedFreq) + " MHz" + mode;
     if (bruceConfigPins.rfFxdFreq) return "Listening " + String(bruceConfigPins.rfFreq) + " MHz" + mode;
     if (frequency > 0) return "Locked " + String(frequency) + " MHz" + mode;
     return "Scanning " + String(subghz_frequency_ranges[bruceConfigPins.rfScanRange]) + mode;
@@ -865,7 +870,11 @@ void RFScan::set_option(RFMenuOption option, int index) {
         case SAVE:
         case SAVE_RAW: save_signal(index, option == SAVE_RAW); break;
 
-        case RANGE: rf_range_selection(); break; // using a common function to other features
+        case RANGE:
+            pinnedFreq = 0.f;
+            frequency = 0.f;
+            rf_range_selection();
+            break; // using a common function to other features
         case THRESHOLD: set_threshold(); break;
 
         case MAIN_MENU:
@@ -881,10 +890,106 @@ void RFScan::set_option(RFMenuOption option, int index) {
     vTaskDelay(1000 / portTICK_PERIOD_MS);
 }
 
+enum class RfCodeKind { Fixed, Rolling, Unknown };
+
+static RfCodeKind rf_code_kind(const RfCodes &code) {
+    static const char *const rolling[] = {
+        "KeeLoq",    "CAME_Atomo", "FAAC_SLH",   "Nice_Flor_S", "NICE_Smilo", "Somfy_",
+        "StarLine",  "SecPlus_",   "Phoenix_V2", "PhoenixV2",   "KIA/HYU",    "Kia V",
+    };
+    static const char *const fixed[] = {
+        "Princeton", "RcSwitch_", "CAME",      "Nice FLO",  "NICE_FLO",   "Nice 12bit", "Nice_12bit",
+        "Holtek",    "Holtec",    "Linear",    "GateTX",    "Ansonic",    "Bett",       "SMC5326",
+        "MegaCode",  "Clemsa",    "Doitrand",  "Dooya",     "Hormann_HSM", "Chamb",     "Intertechno_V3",
+        "Marantec",  "Nero_",     "Roger",     "Feron",     "Legrand",    "GangQi",     "Hollarm",
+        "Mastercode",
+    };
+    if (code.fix != 0) return RfCodeKind::Rolling;
+    for (const char *name : rolling)
+        if (code.protocol.startsWith(name)) return RfCodeKind::Rolling;
+    for (const char *name : fixed)
+        if (code.protocol.startsWith(name)) return RfCodeKind::Fixed;
+    return RfCodeKind::Unknown;
+}
+
+// Draws the beginning of a capture (signed durations in us, positive = carrier on).
+static void rf_draw_waveform(const String &data, int x, int y, int w, int h) {
+    const int maxPulses = 80;
+    const int maxUs = 3000; // shorten the gaps so the pulses stay visible
+    int level[maxPulses];
+    int count = 0;
+    long total = 0;
+    const char *p = data.c_str();
+    while (count < maxPulses) {
+        char *end;
+        long us = strtol(p, &end, 10);
+        if (end == p) break;
+        p = end;
+        us = constrain(us, -maxUs, maxUs);
+        if (us == 0) continue;
+        level[count++] = us;
+        total += abs(us);
+    }
+    if (count < 2) {
+        tft.drawCentreString("No waveform: capture with Mode = RAW", x + w / 2, y + h / 2 - 4, 1);
+        return;
+    }
+    long elapsed = 0;
+    int prevX = x, prevY = y + h;
+    for (int i = 0; i < count; i++) {
+        int lineY = level[i] > 0 ? y : y + h;
+        if (lineY != prevY) tft.drawFastVLine(prevX, y, h + 1, bruceConfig.priColor);
+        elapsed += abs(level[i]);
+        int nextX = x + (int)((long long)elapsed * w / total);
+        tft.drawFastHLine(prevX, lineY, max(1, nextX - prevX), bruceConfig.priColor);
+        prevX = nextX;
+        prevY = lineY;
+    }
+}
+
+// Summary of a capture: frequency, protocol, whether replaying makes sense, waveform.
+void RFScan::draw_signal_card(int index) {
+    const RfCodes &code = captures[index].code;
+    const uint16_t fg = bruceConfig.priColor;
+    const uint16_t bg = bruceConfig.bgColor;
+    const int left = BORDER_PAD_X + 4;
+    int y = BORDER_PAD_Y + FM * LH + 6;
+
+    drawMainBorderWithTitle("Signal " + String(index + 1));
+    tft.setTextColor(fg, bg);
+    tft.setTextSize(FM);
+    tft.drawString(String(captures[index].freq) + " MHz", left, y, 1);
+    y += FM * LH + 6;
+
+    tft.setTextSize(FP);
+    String name = code.fix != 0 ? "KeeLoq " + code.mf_name : code.protocol;
+    if (code.Bit > 0 && code.protocol != "RAW") name += "  " + String(code.Bit) + " bit";
+    tft.drawString("Protocol: " + name, left, y, 1);
+    y += FP * LH + 5;
+
+    const char *kind = "Code: unknown type";
+    switch (rf_code_kind(code)) {
+        case RfCodeKind::Fixed: kind = "Code: FIXED - replay should work"; break;
+        case RfCodeKind::Rolling: kind = "Code: ROLLING - replay usually fails"; break;
+        case RfCodeKind::Unknown: break;
+    }
+    tft.drawString(kind, left, y, 1);
+    y += FP * LH + 8;
+
+    const int footerY = tftHeight - BORDER_PAD_X - FP * LH;
+    rf_draw_waveform(code.data, left, y, tftWidth - 2 * left, footerY - y - 8);
+    tft.drawCentreString("Press any key for details", tftWidth / 2, footerY, 1);
+}
+
 void RFScan::show_signal_info(int index) {
     if (index < 0 || index >= (int)captures.size()) return;
 
     rf_clear_nav_state();
+    draw_signal_card(index);
+    rf_wait_any_key();
+    bool leave = EscPress;
+    rf_clear_nav_state();
+    if (leave) return;
 
     if (!captures[index].code.decodedFile.isEmpty()) {
         ScrollableTextArea area(captures[index].code.protocol);
