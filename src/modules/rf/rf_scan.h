@@ -5,7 +5,7 @@
 #include "rf_utils.h"
 #include "structs.h"
 
-#define _MAX_TRIES 5
+#define _MAX_TRIES 3
 
 // Bound both the entry count and retained payload bytes (200 kB total).
 // Full PSRAM builds capture up to 8192 symbols; other boards retain 256.
@@ -71,7 +71,7 @@ private:
     char hexString[64];
     float frequency = 0.f;
     uint8_t _try = 0;
-    FreqFound _freqs[_MAX_TRIES]; // get the best RSSI out of 5 tries
+    FreqFound _freqs[_MAX_TRIES]; // get the best RSSI out of _MAX_TRIES
     int idx = range_limits[bruceConfigPins.rfScanRange][0];
     float found_freq = 0.f;
     int rssi = -80;
@@ -124,7 +124,6 @@ private:
     void init_freqs();
     bool fast_scan();
     float next_scan_frequency();
-    float refine_frequency(float mhz, int bestRssi);
     void move_selection(int step);
     void draw_capture_list();
     String scan_status() const;

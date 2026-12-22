@@ -234,6 +234,10 @@ void RfCodes::keeloq_step(uint16_t step) {
 
 // split_string + KeeloqKeystore moved to protocols/rf_keeloq.cpp.
 
+static bool sessionFixed = false;
+void rf_set_session_fixed(bool fixed) { sessionFixed = fixed; }
+bool rf_session_fixed() { return sessionFixed; }
+
 bool initRfModule(String mode, float frequency) {
     // use default frequency if no one is passed
     if (!frequency) frequency = bruceConfigPins.rfFreq;
@@ -286,7 +290,7 @@ bool initRfModule(String mode, float frequency) {
         }
         // else
         // ELECHOUSE_cc1101.setRxBW(812.50);  // reset to default
-        const bool fixedFreq = bruceConfigPins.rfFxdFreq;
+        const bool fixedFreq = bruceConfigPins.rfFxdFreq || rf_session_fixed();
         if (!fixedFreq) {
             ELECHOUSE_cc1101.setRxBW(256); // generic profile for scan/hopping
             ELECHOUSE_cc1101.setDRate(50);
@@ -450,7 +454,7 @@ void setMHZ(float frequency) {
             }
         }
 #endif
-        const bool preciseCalibration = (bruceConfigPins.rfFxdFreq);
+        const bool preciseCalibration = bruceConfigPins.rfFxdFreq || rf_session_fixed();
         const uint8_t previousMode = preciseCalibration ? ELECHOUSE_cc1101.getMode() : 0;
         const uint8_t targetMode =
             preciseCalibration ? (previousMode != 0 ? previousMode : cc1101_mode_hint) : 0;

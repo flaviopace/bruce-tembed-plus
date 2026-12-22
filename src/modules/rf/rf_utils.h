@@ -25,6 +25,11 @@ void deinitRfModule();
 void initCC1101once(SPIClass *SSPI);
 
 void setMHZ(float frequency);
+
+// Uses the fixed-frequency radio profile for this session only, without saving a
+// fixed frequency in the configuration. Takes effect on the next initRfModule().
+void rf_set_session_fixed(bool fixed);
+bool rf_session_fixed();
 int find_pulse_index(const std::vector<int> &indexed_durations, int duration);
 uint64_t crc64_ecma(const std::vector<int> &data);
 

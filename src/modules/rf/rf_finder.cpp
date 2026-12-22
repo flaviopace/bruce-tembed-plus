@@ -6,7 +6,6 @@
 #include "rf_utils.h"
 #include <globals.h>
 
-#define FINDER_COARSE_BW 650.0f
 #define FINDER_FINE_BW 58.0f
 #define FINDER_FINE_SPAN 0.30f // MHz on each side of the coarse result
 #define FINDER_FINE_STEP 0.02f
@@ -22,50 +21,44 @@ void rf_hop(float mhz, float bandwidth) {
     ELECHOUSE_cc1101.SetRx();
 }
 
-namespace {
-struct Reading {
-    float mhz = 0.f;
-    int rssi = FINDER_RSSI_MIN;
-};
+int rf_level(int samples) {
+    int best = -200;
+    vTaskDelay(pdMS_TO_TICKS(2));
+    for (int i = 0; i < samples; i++) {
+        if (i) vTaskDelay(pdMS_TO_TICKS(1));
+        best = max(best, ELECHOUSE_cc1101.getRssi());
+    }
+    return best;
+}
 
+RfReading rf_measure_fine(float center) {
+    RfReading best;
+    const int steps = lroundf(FINDER_FINE_SPAN / FINDER_FINE_STEP);
+    for (int i = -steps; i <= steps && !EscPress && !SelPress; i++) {
+        float mhz = center + i * FINDER_FINE_STEP;
+        rf_hop(mhz, i == -steps ? FINDER_FINE_BW : 0);
+        int rssi = rf_level(3);
+        if (rssi > best.rssi) best = {mhz, rssi};
+    }
+    return best;
+}
+
+namespace {
 struct Finder {
     int threshold = -65;
-    Reading shown;
+    RfReading shown;
     bool live = false;
     float history[FINDER_HISTORY] = {0};
     bool full = true;
 
     static bool interrupted() { return EscPress || SelPress; }
 
-    // OOK signals are off part of the time: keep the best of a few samples.
-    static int level(int samples) {
-        int best = -200;
-        vTaskDelay(pdMS_TO_TICKS(2));
-        for (int i = 0; i < samples; i++) {
-            if (i) vTaskDelay(pdMS_TO_TICKS(1));
-            best = max(best, ELECHOUSE_cc1101.getRssi());
-        }
-        return best;
-    }
-
-    static Reading coarse() {
-        Reading best;
+    static RfReading coarse() {
+        RfReading best;
         for (int i = range_limits[3][0]; i <= range_limits[3][1] && !interrupted(); i++) {
-            rf_hop(subghz_frequency_list[i], i == range_limits[3][0] ? FINDER_COARSE_BW : 0);
-            int rssi = level(2);
+            rf_hop(subghz_frequency_list[i], i == range_limits[3][0] ? RF_HUNT_BW : 0);
+            int rssi = rf_level(2);
             if (rssi > best.rssi) best = {subghz_frequency_list[i], rssi};
-        }
-        return best;
-    }
-
-    static Reading fine(float center) {
-        Reading best;
-        const int steps = lroundf(FINDER_FINE_SPAN / FINDER_FINE_STEP);
-        for (int i = -steps; i <= steps && !interrupted(); i++) {
-            float mhz = center + i * FINDER_FINE_STEP;
-            rf_hop(mhz, i == -steps ? FINDER_FINE_BW : 0);
-            int rssi = level(3);
-            if (rssi > best.rssi) best = {mhz, rssi};
         }
         return best;
     }
@@ -138,7 +131,7 @@ struct Finder {
                                threshold = threshold <= -85 ? -55 : threshold - 10;
                            }});
         options.push_back({"Clear", [this]() {
-                               shown = Reading();
+                               shown = RfReading();
                                for (float &mhz : history) mhz = 0.f;
                            }});
         options.push_back({"Close Menu", []() {}});
@@ -162,11 +155,11 @@ struct Finder {
                 continue;
             }
             // Follow the current transmitter, otherwise search every band.
-            Reading found;
-            if (live) found = fine(shown.mhz);
+            RfReading found;
+            if (live) found = rf_measure_fine(shown.mhz);
             else {
                 found = coarse();
-                if (found.rssi > threshold) found = fine(found.mhz);
+                if (found.rssi > threshold) found = rf_measure_fine(found.mhz);
             }
             if (interrupted()) continue;
 

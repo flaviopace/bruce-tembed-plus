@@ -17,8 +17,6 @@
 
 #define RF_SCAN_LOCK_TIMEOUT_MS 10000 // resume hopping when a locked frequency stays silent
 #define RF_SCAN_PRIORITY_EVERY 8 // hops between two visits to a priority frequency
-#define RF_SCAN_REFINE_MHZ 1.0f  // neighbours compared before locking
-#define RF_SCAN_REFINE_ROUNDS 3
 #define RF_SCAN_PEAK_HOLD_MS 2000 // keep the last signal heard on the status row
 #define RF_M5_SCAN_COOLDOWN_MS 500
 #define RF_M5_SCAN_DUPLICATE_MS 1500
@@ -72,6 +70,7 @@ RFScan::RFScan(float startFreq) : pinnedFreq(startFreq) {
 RFScan::~RFScan() {
     _rx.end();
     deinitRfModule();
+    rf_set_session_fixed(false);
 }
 
 void RFScan::setup() {
@@ -83,6 +82,7 @@ void RFScan::setup() {
     // While locked by the range scan, listen on the frequency it found.
     bool locked = pinnedFreq > 0 || (!bruceConfigPins.rfFxdFreq && frequency > 0);
     if (pinnedFreq > 0) frequency = pinnedFreq;
+    rf_set_session_fixed(locked);
     if (!initRfModule("rx", locked ? frequency : bruceConfigPins.rfFreq)) {
         initFailed = true;
         return;
@@ -163,6 +163,11 @@ void RFScan::loop() {
         if (pinnedFreq > 0) frequency = pinnedFreq;
         else if (bruceConfigPins.rfFxdFreq) frequency = bruceConfigPins.rfFreq;
         else if (frequency > 0 && millis() - lockedAtMs > RF_SCAN_LOCK_TIMEOUT_MS) frequency = 0;
+        if (frequency <= 0 && rf_session_fixed()) { // unlocked: back to the hopping profile
+            _rx.end();
+            restartScan = true;
+            continue;
+        }
         if (frequency <= 0) init_freqs();
 
         // Do not leave an armed RMT receiver attached while frequency hunting
@@ -211,10 +216,13 @@ void RFScan::loop() {
 void RFScan::enable_receive() {
     // (Re)start the native RMT RX session used to capture signals.
     _rx.end();
+    // setup() has just tuned the CC1101. Without radioReady the session would tune it
+    // again, to the saved frequency instead of the one found by the scan.
+    const bool radioReady = bruceConfigPins.rfModule == CC1101_SPI_MODULE;
 #if defined(BOARD_HAS_PSRAM) && !defined(LITE_VERSION)
-    if (!_rx.begin(false, 8192)) initFailed = true;
+    if (!_rx.begin(radioReady, 8192)) initFailed = true;
 #else
-    if (!_rx.begin()) initFailed = true;
+    if (!_rx.begin(radioReady)) initFailed = true;
 #endif
 }
 
@@ -246,33 +254,11 @@ float RFScan::next_scan_frequency() {
     return subghz_frequency_list[idx++];
 }
 
-// A strong transmitter is also heard on nearby frequencies, and the priority ones are
-// probed more often: compare the neighbours so the lock lands on the strongest.
-float RFScan::refine_frequency(float mhz, int bestRssi) {
-    const int *limits = range_limits[bruceConfigPins.rfScanRange];
-    float best = mhz;
-    for (int round = 0; round < RF_SCAN_REFINE_ROUNDS; round++) {
-        for (int i = limits[0]; i <= limits[1]; i++) {
-            float candidate = subghz_frequency_list[i];
-            if (fabsf(candidate - mhz) > RF_SCAN_REFINE_MHZ) continue;
-            rf_hop(candidate);
-            vTaskDelay(5 / portTICK_PERIOD_MS);
-            int level = ELECHOUSE_cc1101.getRssi();
-            if (level > bestRssi) {
-                bestRssi = level;
-                best = candidate;
-            }
-        }
-    }
-    return best;
-}
-
 bool RFScan::fast_scan() {
     float checkFrequency = next_scan_frequency();
-    rf_hop(checkFrequency);
+    rf_hop(checkFrequency, RF_HUNT_BW);
+    rssi = rf_level(3);
     tft.drawPixel(0, 0, 0); // To make sure CC1101 shared with TFT works properly
-    vTaskDelay(5 / portTICK_PERIOD_MS);
-    rssi = ELECHOUSE_cc1101.getRssi();
     if (rssi > rssiThreshold) {
         _freqs[_try].freq = checkFrequency;
         _freqs[_try].rssi = rssi;
@@ -283,7 +269,9 @@ bool RFScan::fast_scan() {
                 if (_freqs[i].rssi > _freqs[max_index].rssi) { max_index = i; }
             }
 
-            float found = refine_frequency(_freqs[max_index].freq, _freqs[max_index].rssi);
+            // The wide filter also hears the neighbours: measure the real frequency.
+            RfReading measured = rf_measure_fine(_freqs[max_index].freq);
+            float found = measured.rssi > rssiThreshold ? measured.mhz : _freqs[max_index].freq;
             if (!autoResume) bruceConfigPins.setRfFreq(found, 1); // change to fixed frequency
             frequency = found;
             lockedAtMs = millis();
