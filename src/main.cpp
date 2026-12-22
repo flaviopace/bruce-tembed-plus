@@ -478,6 +478,11 @@ void setup() {
         SAFE_STACK_BUFFER_SIZE / 4
     ); // Must be invoked before Serial.begin(). Default is 256 chars
     Serial.begin(115200);
+#if ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE
+    // With the cable plugged and nobody reading, every print waits up to 20 times this
+    // timeout (100ms by default), which freezes the UI for seconds.
+    Serial.setTxTimeoutMs(1);
+#endif
 
     log_d("Total heap: %d", ESP.getHeapSize());
     log_d("Free heap: %d", ESP.getFreeHeap());
