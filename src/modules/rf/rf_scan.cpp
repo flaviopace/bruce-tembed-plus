@@ -270,8 +270,11 @@ bool RFScan::fast_scan() {
             }
 
             // The wide filter also hears the neighbours: measure the real frequency.
-            RfReading measured = rf_measure_fine(_freqs[max_index].freq);
-            float found = measured.rssi > rssiThreshold ? measured.mhz : _freqs[max_index].freq;
+            RfReading rough;
+            rough.mhz = _freqs[max_index].freq;
+            rough.rssi = _freqs[max_index].rssi;
+            RfReading measured = rf_measure_fine(rough.mhz);
+            float found = measured.rssi > rssiThreshold ? measured.mhz : rough.mhz;
             if (!autoResume) bruceConfigPins.setRfFreq(found, 1); // change to fixed frequency
             frequency = found;
             lockedAtMs = millis();

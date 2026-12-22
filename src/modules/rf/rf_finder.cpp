@@ -11,6 +11,7 @@
 #define FINDER_FINE_STEP 0.02f
 #define FINDER_HISTORY 5
 #define FINDER_SAME_MHZ 0.05f // readings closer than this are the same transmitter
+#define FINDER_TOO_CLOSE -35 // dBm, the receiver starts to overload
 #define FINDER_RSSI_MIN -100
 #define FINDER_RSSI_MAX -20
 
@@ -47,9 +48,11 @@ namespace {
 struct Finder {
     int threshold = -65;
     RfReading shown;
+    RfReading strongest; // of the last sweep, also below the threshold
     bool live = false;
     float history[FINDER_HISTORY] = {0};
     bool full = true;
+    String lastInfo, lastPast;
 
     static bool interrupted() { return EscPress || SelPress; }
 
@@ -90,6 +93,7 @@ struct Finder {
             tft.setTextColor(dim, bg);
             tft.drawCentreString("[SEL] Options", tftWidth / 2, tftHeight - BORDER_PAD_X - FP * LH, 1);
             full = false;
+            lastInfo = lastPast = "";
         }
 
         // Bright while the transmitter is on the air, dimmed when it is the last reading.
@@ -105,17 +109,22 @@ struct Finder {
         int mark = map(threshold, FINDER_RSSI_MIN, FINDER_RSSI_MAX, 0, barW);
         tft.drawFastVLine(barX + mark, barY, barH, dim);
 
-        String info = live              ? "Signal " + String(shown.rssi) + " dBm"
-                      : shown.mhz > 0   ? String("Last signal heard")
-                                        : String("Hold the remote close and keep it pressed");
+        String info = "Hold the remote pressed, about 1 m away";
+        if (live && shown.rssi > FINDER_TOO_CLOSE) info = "Signal " + String(shown.rssi) + " dBm - too close, step back";
+        else if (live) info = "Signal " + String(shown.rssi) + " dBm";
+        else if (strongest.mhz > 0)
+            info = "Strongest " + String(strongest.mhz) + " MHz " + String(strongest.rssi) + " dBm (min " +
+                   String(threshold) + ")";
         String past = "";
         for (int i = 0; i < FINDER_HISTORY && history[i] > 0; i++)
             past += (i ? "  " : "Last: ") + String(history[i], 2);
-        drawCentred(info, barY + barH + 8);
-        drawCentred(past, barY + barH + 22);
+        drawCentred(info, barY + barH + 8, lastInfo);
+        drawCentred(past, barY + barH + 22, lastPast);
     }
 
-    static void drawCentred(const String &text, int y) {
+    void drawCentred(const String &text, int y, String &previous) {
+        if (text == previous) return;
+        previous = text;
         tft.fillRect(BORDER_PAD_X, y, tftWidth - 2 * BORDER_PAD_X, FP * LH, bruceConfig.bgColor);
         tft.setTextSize(FP);
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
@@ -159,17 +168,23 @@ struct Finder {
             if (live) found = rf_measure_fine(shown.mhz);
             else {
                 found = coarse();
-                if (found.rssi > threshold) found = rf_measure_fine(found.mhz);
+                strongest = found;
+                if (found.rssi > threshold) {
+                    // The narrow filter may miss the burst: keep the rough value then.
+                    RfReading exact = rf_measure_fine(found.mhz);
+                    if (exact.rssi > threshold) found = exact;
+                }
+                if (strongest.rssi > threshold - 20)
+                    Serial.println("Sweep: " + String(strongest.mhz) + " " + String(strongest.rssi) + "dBm");
             }
             if (interrupted()) continue;
 
-            bool wasLive = live;
             live = found.rssi > threshold;
             if (live) {
                 shown = found;
                 remember(found.mhz);
             }
-            if (live || wasLive) draw();
+            draw();
         }
         deinitRfModule();
     }
