@@ -1,5 +1,6 @@
 #include "rf_scan.h"
 #include "core/led_control.h"
+#include "core/mykeyboard.h"
 #include "core/scrollableTextArea.h"
 #include "core/sd_functions.h"
 #include "core/type_convertion.h"
@@ -10,6 +11,7 @@
 #include "protocols/rf_config.h"   // RF_DBG
 #include "protocols/rf_registry.h" // rf_flipper_protocol_name
 #include "rf_finder.h"
+#include "rf_remotes.h"
 #include "rf_send.h"
 #include "protocols/rf_protocol_engine.h"
 #include <globals.h>
@@ -17,6 +19,9 @@
 
 #define RF_SCAN_LOCK_TIMEOUT_MS 10000 // resume hopping when a locked frequency stays silent
 #define RF_SCAN_PRIORITY_EVERY 8 // hops between two visits to a priority frequency
+#define RF_SCAN_GAP_HOPS 2 // hops between the predefined frequencies after each of them
+#define RF_SCAN_GAP_STEP 0.60f // MHz, slightly less than the RF_HUNT_BW filter
+#define RF_SCAN_RECHECKS 10 // about 55 ms, longer than the pause between two frames
 #define RF_SCAN_PEAK_HOLD_MS 2000 // keep the last signal heard on the status row
 #define RF_M5_SCAN_COOLDOWN_MS 500
 #define RF_M5_SCAN_DUPLICATE_MS 1500
@@ -232,14 +237,40 @@ void RFScan::init_freqs() {
         _freqs[i].rssi = -75;
     }
     _try = 0;
+    recheckLeft = 0;
 }
 
 // Most common frequencies for European remotes: visited more often than the others.
 static const float rf_priority_freqs[] = {433.920f, 868.350f};
 
-// Next frequency to probe: walks the whole range and, every few hops, goes back to
-// one of the priority frequencies that belong to that range.
+// Where the space between the predefined frequencies is scanned too: some remotes are off the
+// list. Not all of 779-928 MHz, or mobile phones would keep stopping the scan.
+static const float rf_gap_bands[][2] = {{280.f, 348.f}, {387.f, 464.f}, {863.f, 870.f}};
+
+float RFScan::next_gap_frequency() {
+    const int range = bruceConfigPins.rfScanRange;
+    const int first = range > 2 ? 0 : range;
+    const int last = range > 2 ? 2 : range;
+    if (gapBand < first || gapBand > last) {
+        gapBand = first;
+        gapMhz = rf_gap_bands[gapBand][0];
+    } else if (gapMhz > rf_gap_bands[gapBand][1]) {
+        gapBand = gapBand == last ? first : gapBand + 1;
+        gapMhz = rf_gap_bands[gapBand][0];
+    }
+    const float mhz = gapMhz;
+    gapMhz += RF_SCAN_GAP_STEP;
+    return mhz;
+}
+
+// Next frequency to probe: walks the predefined ones and the space between them and, every
+// few hops, goes back to one of the priority frequencies that belong to the range.
 float RFScan::next_scan_frequency() {
+    if (recheckLeft > 0) {
+        recheckLeft--;
+        return recheckFreq;
+    }
+
     const int *limits = range_limits[bruceConfigPins.rfScanRange];
     if (++hopCount >= RF_SCAN_PRIORITY_EVERY) {
         hopCount = 0;
@@ -250,6 +281,11 @@ float RFScan::next_scan_frequency() {
             if (mhz >= subghz_frequency_list[limits[0]] && mhz <= subghz_frequency_list[limits[1]]) return mhz;
         }
     }
+    if (gapHops > 0) {
+        gapHops--;
+        return next_gap_frequency();
+    }
+    gapHops = RF_SCAN_GAP_HOPS;
     if (idx < limits[0] || idx > limits[1]) idx = limits[0];
     return subghz_frequency_list[idx++];
 }
@@ -263,6 +299,9 @@ bool RFScan::fast_scan() {
         _freqs[_try].freq = checkFrequency;
         _freqs[_try].rssi = rssi;
         _try++;
+        // The same place comes round again only after a couple of seconds: insist now.
+        recheckFreq = checkFrequency;
+        recheckLeft = RF_SCAN_RECHECKS;
         if (_try >= _MAX_TRIES) {
             int max_index = 0;
             for (int i = 1; i < _MAX_TRIES; ++i) {
@@ -273,8 +312,7 @@ bool RFScan::fast_scan() {
             RfReading rough;
             rough.mhz = _freqs[max_index].freq;
             rough.rssi = _freqs[max_index].rssi;
-            RfReading measured = rf_measure_fine(rough.mhz);
-            float found = measured.rssi > rssiThreshold ? measured.mhz : rough.mhz;
+            float found = rf_measure_near(rough, rssiThreshold).mhz;
             if (!autoResume) bruceConfigPins.setRfFreq(found, 1); // change to fixed frequency
             frequency = found;
             lockedAtMs = millis();
@@ -287,7 +325,7 @@ bool RFScan::fast_scan() {
 
             return true;
         }
-    }
+    } else if (recheckLeft == 0) _try = 0; // it was a glitch
     update_scan_status(checkFrequency);
     return false;
 }
@@ -750,13 +788,13 @@ void RFScan::open_signal_menu(int index) {
 
     options = {};
     options.emplace_back("Signal Info", [&]() { action = SIGNAL_INFO; });
+    options.emplace_back("Save Signal", [&]() { action = SAVE; });
+    if (code.data != "" && code.protocol != "RAW")
+        options.emplace_back("Save as RAW", [&]() { action = SAVE_RAW; });
     if (code.decodedFile.isEmpty() || code.encoderAvailable)
         options.emplace_back("Replay", [&]() { action = REPLAY; });
     if (code.data != "" && code.protocol != "RAW")
         options.emplace_back("Replay as RAW", [&]() { action = REPLAY_RAW; });
-    options.emplace_back("Save Signal", [&]() { action = SAVE; });
-    if (code.data != "" && code.protocol != "RAW")
-        options.emplace_back("Save as RAW", [&]() { action = SAVE_RAW; });
     options.emplace_back("Delete", [&]() { action = DELETE_SIGNAL; });
     options.emplace_back("Scan Options", [&]() { action = SCAN_OPTIONS; });
     options.emplace_back("Close Menu", [&]() { action = CLOSE_MENU; });
@@ -903,6 +941,8 @@ static RfCodeKind rf_code_kind(const RfCodes &code) {
     return RfCodeKind::Unknown;
 }
 
+bool rf_is_rolling_code(const RfCodes &code) { return rf_code_kind(code) == RfCodeKind::Rolling; }
+
 // Draws the beginning of a capture (signed durations in us, positive = carrier on).
 static void rf_draw_waveform(const String &data, int x, int y, int w, int h) {
     const int maxPulses = 80;
@@ -1008,6 +1048,14 @@ void RFScan::show_signal_info(int index) {
 void RFScan::replay_signal(int index, bool asRaw) {
     if (index < 0 || index >= (int)captures.size()) return;
 
+    bool send = false; // transmitting by mistake can open a gate
+    options = {
+        {"Cancel", []() {}},
+        {"Transmit now", [&]() { send = true; }},
+    };
+    loopOptions(options, MENU_TYPE_SUBMENU, "Replay");
+    if (!send || homeRequested()) return;
+
     RfCodes &code = captures[index].code;
     String actualProtocol = code.protocol;
     if (asRaw) { code.protocol = "RAW"; }
@@ -1027,7 +1075,13 @@ void RFScan::save_signal(int index, bool asRaw) {
     asRaw = asRaw || cap.code.protocol == "RAW";
     Serial.println(asRaw ? "rfSaveSignal RAW true" : "rfSaveSignal RAW false");
     decimalToHexString(cap.code.key, hexString);
-    if (rfSaveSignal(cap.freq, cap.code, asRaw, hexString, autoSave)) cap.saved = true;
+    String name;
+    if (!autoSave) { // the name shown in My Remotes; empty = automatic
+        name = keyboard("", 24, "Remote name:");
+        if (name == "\x1B") return;
+        name = rf_remote_file_name(name);
+    }
+    if (rfSaveSignal(cap.freq, cap.code, asRaw, hexString, autoSave, name)) cap.saved = true;
     listDirty = true;
 }
 
@@ -1223,7 +1277,9 @@ void display_signal_data(RfCodes received, bool headless) {
     rf_info_line(headless, "");
 }
 
-bool rfSaveSignal(float frequency, RfCodes codes, bool raw, char *key, bool autoSave) {
+bool rfSaveSignal(
+    float frequency, RfCodes codes, bool raw, char *key, bool autoSave, const String &name
+) {
     FS *fs;
     String filename = "";
 
@@ -1255,6 +1311,8 @@ bool rfSaveSignal(float frequency, RfCodes codes, bool raw, char *key, bool auto
         subfile_out += "RAW_Data: " + codes.data;
         filename = "raw.sub";
     }
+
+    if (name != "") filename = name + ".sub";
 
     String filepath = "/BruceRF";
     if (autoSave) filepath += "/autoSaved";

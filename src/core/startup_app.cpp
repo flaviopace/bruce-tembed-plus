@@ -16,8 +16,8 @@
 #if !defined(FORK_SLIM)
 #include "modules/gps/gps_tracker.h"
 #include "modules/gps/wardriving.h"
-#endif
 #include "modules/pwnagotchi/pwnagotchi.h"
+#endif
 #include "modules/rf/rf_send.h"
 #include "modules/rfid/PN532KillerTools.h"
 #include "modules/rfid/pn532ble.h"
@@ -28,7 +28,9 @@
 
 StartupApp::StartupApp() {
 #ifndef LITE_VERSION
+#if !defined(FORK_SLIM)
     _startupApps["Brucegotchi"] = []() { brucegotchi_start(); };
+#endif
     _startupApps["Sniffer"] = []() { sniffer_setup(); };
 #if !defined(FORK_SLIM)
     _startupApps["GPS Tracker"] = []() { GPSTracker(); };
@@ -36,7 +38,9 @@ StartupApp::StartupApp() {
     _startupApps["PN532 BLE"] = []() { Pn532ble(); };
     _startupApps["PN532 UART"] = []() { PN532KillerTools(); };
 #endif
+#if !defined(FORK_SLIM)
     _startupApps["Clock"] = []() { runClockLoop(); };
+#endif
     _startupApps["Custom SubGHz"] = []() { sendCustomRF(); };
 #if defined(SOC_USB_OTG_SUPPORTED)
     _startupApps["Mass Storage"] = []() { MassStorage(); };

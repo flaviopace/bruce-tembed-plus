@@ -250,6 +250,12 @@ bool readSubFile(FS *fs, const String &filepath, RfCodes &data) {
 
     if (!fs) return false;
 
+    // Codes left over from a file that was read but not sent must not go out with this one.
+    bitList.clear();
+    bitRawList.clear();
+    keyList.clear();
+    rawDataList.clear();
+
     databaseFile = fs->open(filepath, FILE_READ);
 
     if (!databaseFile) {

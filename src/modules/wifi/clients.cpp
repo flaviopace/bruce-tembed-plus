@@ -4,8 +4,10 @@
 #include "clients.h"
 
 // SSH libs
+#if !defined(FORK_SLIM)
 #include "libssh_esp32.h"
 #include <libssh/libssh.h>
+#endif
 
 #include "core/display.h"
 #include "core/mykeyboard.h"
@@ -759,6 +761,7 @@ void finishSessionUi(const String &title) {
     returnToMenu = true;
 }
 
+#if !defined(FORK_SLIM)
 void sshWorkerTask(void *pvParameters) {
     std::unique_ptr<char[]> buffer(new char[CLIENT_IO_BUFFER_SIZE]);
     int strictHostKeyChecking = 0;
@@ -983,6 +986,8 @@ SSH_EXIT:
     vTaskDelete(nullptr);
 }
 
+#endif
+
 void telnetWorkerTask(void *pvParameters) {
     std::unique_ptr<char[]> buffer(new char[CLIENT_IO_BUFFER_SIZE]);
     struct sockaddr_in dest_addr = {};
@@ -1197,6 +1202,7 @@ char *stringTochar(const String &s) {
     return arr;
 }
 
+#if !defined(FORK_SLIM)
 void ssh_setup(String host) {
     if (!wifiConnected) wifiConnectMenu();
     if (!initClientMutex()) {
@@ -1252,6 +1258,7 @@ void ssh_setup(String host) {
 }
 
 void ssh_loop(void *pvParameters) { sshWorkerTask(pvParameters); }
+#endif
 
 void telnet_loop() { telnetWorkerTask(nullptr); }
 

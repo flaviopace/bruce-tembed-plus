@@ -4,7 +4,9 @@
 #include <MenuItemInterface.h>
 
 #include "menu_items/BleMenu.h"
+#if !defined(FORK_SLIM)
 #include "menu_items/ClockMenu.h"
+#endif
 #include "menu_items/ConfigMenu.h"
 #include "menu_items/ConnectMenu.h"
 #if !defined(FORK_SLIM)
@@ -25,12 +27,16 @@
 #include "menu_items/RFMenu.h"
 #include "menu_items/ScriptsMenu.h"
 #include "menu_items/WifiMenu.h"
+#if !defined(FORK_SLIM)
 #include "menu_items/WireToolsMenu.h"
+#endif
 class MainMenu {
 public:
     FileMenu fileMenu;
     BleMenu bleMenu;
+#if !defined(FORK_SLIM)
     ClockMenu clockMenu;
+#endif
     ConnectMenu connectMenu;
     ConfigMenu configMenu;
 #if !defined(FORK_SLIM)
@@ -48,8 +54,8 @@ public:
 #if !defined(FORK_SLIM)
     LoRaMenu loraMenu;
     EthernetMenu ethernetMenu;
-#endif
     WireToolsMenu wireToolsMenu;
+#endif
 #endif
 
     MainMenu();

@@ -20,7 +20,9 @@
 #include "modules/wifi/wifi_atks.h"
 
 #ifndef LITE_VERSION
+#if !defined(FORK_SLIM)
 #include "modules/pwnagotchi/pwnagotchi.h"
+#endif
 #include "modules/wifi/channel_analyzer.h"
 #if defined(CONFIG_IDF_TARGET_ESP32C5)
 #include "modules/wifi/dual_band_analyzer.h"
@@ -76,7 +78,9 @@ void WifiMenu::optionsMenu() {
     options.push_back({"Client TCP", clientTCP});
     options.push_back({"SOCKS4 Proxy", []() { socks4Proxy(1080); }});
     options.push_back({"TelNET", telnet_setup});
+#if !defined(FORK_SLIM)
     options.push_back({"SSH", lambdaHelper(ssh_setup, String(""))});
+#endif
     options.push_back({"Sniffer", sniffer_setup});
     options.push_back({"Channel Analyzer", channel_analyzer_setup});
 #if defined(CONFIG_IDF_TARGET_ESP32C5)
@@ -102,7 +106,9 @@ void WifiMenu::optionsMenu() {
                        }});
     options.push_back({"Wireguard", wg_setup});
     options.push_back({"Responder", responder});
+#if !defined(FORK_SLIM)
     options.push_back({"Brucegotchi", brucegotchi_start});
+#endif
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
     options.push_back({"WiFite", wifite_menu});
 #endif

@@ -19,37 +19,71 @@ pipx install platformio && pipx install esptool
 pio run -e lilygo-t-embed-cc1101      # la prima volta ~10 min, poi 2-4
 ```
 
+### Windows
+Smart App Control blocca `lto-wrapper.exe`: tutto compila, poi il link fallisce con "could not run lto-wrapper".
+Non disattivarlo: compilare senza LTO e ottimizzando le dimensioni (la prima volta ~15 min).
+```powershell
+$env:PLATFORMIO_BUILD_FLAGS = '-fno-lto -Os'
+pio run -e lilygo-t-embed-cc1101
+```
+- Con il solo `-fno-lto` il firmware non entra nella partizione. Con `-Os` la 0.5.0 lascia circa 430 KB liberi.
+- Installare PlatformIO in un ambiente suo, **non** in `~/.platformio/penv`: quello lo gestisce la piattaforma.
+- `git` deve essere nel PATH. Se il PC va in sospensione la build si ferma e riprende al risveglio.
+
 ## Installare sulla scheda
 Porta: macOS `/dev/cu.usbmodem*`, Linux `/dev/ttyACM*`, Windows `COMx`. Usare i tre file separati:
 il `.bin` unico scritto da 0x0 azzera anche la NVS. Così configurazione e segnali salvati restano.
+**Prima controllare che `firmware.bin` non superi 0x470000 byte**: oltre c'è LittleFS, con i segnali salvati.
 ```sh
 cd .pio/build/lilygo-t-embed-cc1101
 esptool --port PORTA write-flash 0x0 bootloader.bin 0x8000 partitions.bin 0x10000 firmware.bin
 ```
-La scheda si riavvia da sola. Se non compare via USB: tenere premuta la manopola mentre la si collega.
+La scheda si riavvia da sola: le catture non salvate vanno perse. Se non compare via USB: tenere premuta la
+manopola mentre la si collega.
 Test: `python tools/board_test.py PORTA` (richiede `pyserial`; riceve soltanto).
 
 ## Hardware
 ESP32-S3, 16 MB flash, 8 MB PSRAM, ST7789 320x170, CC1101, PN532, **nRF24L01 integrato** (CS 44, CE 43:
-quei pin non sono liberi). Niente GPS, LoRa, FM, Ethernet: esclusi con `FORK_SLIM` in
-`boards/lilygo-t-embed-cc1101/lilygo-t-embed-cc1101.ini`. La partizione app è di 0x470000 byte: controllare lo spazio.
+quei pin non sono liberi). La partizione app è di 0x470000 byte: controllare lo spazio.
+
+Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-cc1101/lilygo-t-embed-cc1101.ini`
+(il codice resta, si possono rimettere):
+- hardware assente: GPS, LoRa, FM, Ethernet;
+- per fare spazio, dalla 0.5.0: Wire Tools, Clock, SSH, Brucegotchi, script JavaScript (`DISABLE_INTERPRETER`),
+  lettore musicale. Restano Telnet, i bip e i file WAV, che servono a `playTone()`.
 
 ## Cosa cambia rispetto a Bruce
 - `src/core/display.cpp`, `utils.cpp`: "Main Menu" in ogni sottomenu (`requestHome()`), chiude tutti i livelli.
+  Se la manopola gira mentre la si preme, la pressione viene scartata: non parte una voce diversa da quella vista.
 - `src/main.cpp`: logo e versione; timeout del log USB a 1 ms (prima bloccava la UI con cavo collegato e nessuno che legge).
-- `src/core/menu_items/RFMenu.cpp`: RF primo menu, con `Analyze` e `More`.
-- `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`.
-- `src/modules/rf/rf_scan.*`: stato leggibile, ripresa automatica, scheda del segnale (FIXED/ROLLING).
+- `src/core/menu_items/RFMenu.cpp`: RF primo menu, con `My Remotes`, `Analyze` e `More`.
+- `src/modules/rf/rf_remotes.*`: **My Remotes**, i `.sub` di `/BruceRF` inviati con un clic (20 ripetizioni per i codici
+  fissi). `Edit` rinomina ed elimina. Per i rolling code chiede conferma.
+- `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`. `Search = All MHz` copre tutte le bande della radio.
+- `src/modules/rf/rf_scan.*`: stato leggibile, ripresa automatica, scheda del segnale (FIXED/ROLLING), nome al
+  salvataggio, conferma prima di Replay. La scansione copre anche gli spazi tra le frequenze predefinite.
+- `src/modules/rf/protocols/rf_codec.cpp`: il TE salvato è misurato sui bit, non sulla pausa tra due trame.
 
 ## Trappole
 - Il CC1101 si ricalibra solo passando da IDLE a RX: per cambiare frequenza in ricezione usare `rf_hop()`, non `setMHZ()`.
+- `setMHZ()` sotto 280 o sopra 928 MHz si sintonizza su 433.92 senza avvisare sullo schermo.
+- L'elenco `subghz_frequency_list` ha dei buchi: con il filtro da 650 kHz ogni frequenza copre circa ±0,33 MHz.
+- La scansione riempie i buchi in 280-348, 387-464 e 863-870 MHz. Non nel resto di 779-928: ci sono i cellulari.
+- TE ricavato dalla pausa: può essere sbagliato del 15%, perché il rapporto pausa/bit cambia da un telecomando all'altro.
 - `RfRxSession::begin(false)` risintonizza sulla frequenza salvata: se la radio è già pronta passare `true`.
 - `settings rfModule|rfFreq|rfScanRange|rfFxdFreq` via seriale **senza valore li azzera**. Per leggerli:
   `cat /brucePins.conf`. Valori giusti: 1, 433.92, 3, 0.
 - I menu Config non pubblicano la lista sulla seriale: `options` mostra quella precedente.
+- In My Remotes ogni voce **trasmette**: via seriale leggere solo l'elenco e uscire con `nav esc`.
+- `rf rx <freq> -raw` via seriale ha mandato in crash la scheda (assert `xTaskPriorityDisinherit`).
+- `cat` via seriale rifiuta i file grandi, come le catture RAW.
+
+## Da confermare
+- L'invio da My Remotes e il nuovo TE non sono ancora stati provati su un ricevitore vero.
+- La scansione tra le frequenze predefinite non è ancora stata provata con un telecomando fuori elenco.
 
 ## Prossimi passi
-- "I miei telecomandi": segnali salvati con un nome, inviati con un clic.
 - Avviso prima di uscire da Scan/copy con segnali non salvati.
 - Monitor 433/868: registro di chi trasmette e quando.
 - Misurare l'effetto della ricalibrazione a ogni salto e, se confermato, segnalarlo a Bruce.
+- Segnalare a Bruce la misura del TE, dopo averla confermata su un ricevitore.

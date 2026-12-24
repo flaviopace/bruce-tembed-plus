@@ -9,6 +9,10 @@
 #define FINDER_FINE_BW 58.0f
 #define FINDER_FINE_SPAN 0.30f // MHz on each side of the coarse result
 #define FINDER_FINE_STEP 0.02f
+#define FINDER_WIDE_STEP 0.60f // MHz, slightly less than the RF_HUNT_BW filter
+#define FINDER_WIDE_TAIL 12 // steps still checked after a hit: a strong signal is heard early
+#define NEAR_STEPS 5 // of FINDER_WIDE_STEP on each side
+#define NEAR_PASSES 5
 #define FINDER_HISTORY 5
 #define FINDER_SAME_MHZ 0.05f // readings closer than this are the same transmitter
 #define FINDER_TOO_CLOSE -35 // dBm, the receiver starts to overload
@@ -35,13 +39,37 @@ int rf_level(int samples) {
 RfReading rf_measure_fine(float center) {
     RfReading best;
     const int steps = lroundf(FINDER_FINE_SPAN / FINDER_FINE_STEP);
+    bool narrow = false;
     for (int i = -steps; i <= steps && !EscPress && !SelPress; i++) {
         float mhz = center + i * FINDER_FINE_STEP;
-        rf_hop(mhz, i == -steps ? FINDER_FINE_BW : 0);
+        // Outside the band setMHZ() silently tunes 433.92, which would be shown as "928.xx".
+        if (mhz < 280.0f || mhz > 928.0f) continue;
+        rf_hop(mhz, narrow ? 0 : FINDER_FINE_BW);
+        narrow = true;
         int rssi = rf_level(3);
         if (rssi > best.rssi) best = {mhz, rssi};
     }
     return best;
+}
+
+RfReading rf_measure_near(RfReading heard, int threshold) {
+    RfReading best = heard;
+    bool filterSet = false;
+    for (int pass = 0; pass < NEAR_PASSES; pass++) {
+        const float center = best.mhz;
+        for (int i = -NEAR_STEPS; i <= NEAR_STEPS && !EscPress && !SelPress; i++) {
+            float mhz = center + i * FINDER_WIDE_STEP;
+            if (mhz < 280.0f || mhz > 928.0f) continue;
+            rf_hop(mhz, filterSet ? 0 : RF_HUNT_BW);
+            filterSet = true;
+            int rssi = rf_level(4);
+            if (rssi > best.rssi) best = {mhz, rssi};
+        }
+        // Always twice: the pause between two frames can hide the right step once.
+        if (pass > 0 && fabsf(best.mhz - center) < FINDER_WIDE_STEP / 2) break;
+    }
+    RfReading exact = rf_measure_fine(best.mhz);
+    return exact.rssi > threshold ? exact : best;
 }
 
 namespace {
@@ -50,6 +78,7 @@ struct Finder {
     RfReading shown;
     RfReading strongest; // of the last sweep, also below the threshold
     bool live = false;
+    bool everywhere = false; // sweep the whole bands instead of the usual frequencies
     float history[FINDER_HISTORY] = {0};
     bool full = true;
     String lastInfo, lastPast;
@@ -62,6 +91,24 @@ struct Finder {
             rf_hop(subghz_frequency_list[i], i == range_limits[3][0] ? RF_HUNT_BW : 0);
             int rssi = rf_level(2);
             if (rssi > best.rssi) best = {subghz_frequency_list[i], rssi};
+        }
+        return best;
+    }
+
+    // Every frequency the radio can tune, for remotes off the predefined list. About 2-3 s.
+    RfReading wide() const {
+        static const float bands[][2] = {{280.f, 348.f}, {387.f, 464.f}, {779.f, 928.f}};
+        RfReading best;
+        bool filterSet = false;
+        int tail = 0;
+        for (const auto &band : bands) {
+            for (float mhz = band[0]; mhz <= band[1] && !interrupted(); mhz += FINDER_WIDE_STEP) {
+                rf_hop(mhz, filterSet ? 0 : RF_HUNT_BW);
+                filterSet = true;
+                int rssi = rf_level(2);
+                if (rssi > best.rssi) best = {mhz, rssi};
+                if (best.rssi > threshold && ++tail > FINDER_WIDE_TAIL) return best;
+            }
         }
         return best;
     }
@@ -113,7 +160,7 @@ struct Finder {
         if (live && shown.rssi > FINDER_TOO_CLOSE) info = "Signal " + String(shown.rssi) + " dBm - too close, step back";
         else if (live) info = "Signal " + String(shown.rssi) + " dBm";
         else if (strongest.mhz > 0)
-            info = "Strongest " + String(strongest.mhz) + " MHz " + String(strongest.rssi) + " dBm (min " +
+            info = "Weak / noise " + String(strongest.mhz) + " MHz " + String(strongest.rssi) + " dBm (min " +
                    String(threshold) + ")";
         String past = "";
         for (int i = 0; i < FINDER_HISTORY && history[i] > 0; i++)
@@ -139,6 +186,7 @@ struct Finder {
         options.push_back({"Threshold = " + String(threshold), [this]() {
                                threshold = threshold <= -85 ? -55 : threshold - 10;
                            }});
+        options.push_back({everywhere ? "Search = All MHz" : "Search = Common", [this]() { everywhere = !everywhere; }});
         options.push_back({"Clear", [this]() {
                                shown = RfReading();
                                for (float &mhz : history) mhz = 0.f;
@@ -167,7 +215,7 @@ struct Finder {
             RfReading found;
             if (live) found = rf_measure_fine(shown.mhz);
             else {
-                found = coarse();
+                found = everywhere ? wide() : coarse();
                 strongest = found;
                 if (found.rssi > threshold) {
                     // The narrow filter may miss the burst: keep the rough value then.

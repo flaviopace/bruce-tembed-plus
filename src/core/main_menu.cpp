@@ -27,9 +27,11 @@ MainMenu::MainMenu() {
 #if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)
         &scriptsMenu,
 #endif
+#if !defined(FORK_SLIM)
         &clockMenu,
+#endif
         &othersMenu,
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(FORK_SLIM)
         &wireToolsMenu,
 #endif
         &configMenu,

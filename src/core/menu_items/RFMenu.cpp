@@ -7,6 +7,7 @@
 #include "modules/rf/rf_finder.h"
 #include "modules/rf/rf_jammer.h"
 #include "modules/rf/rf_listen.h"
+#include "modules/rf/rf_remotes.h"
 #include "modules/rf/rf_scan.h"
 #include "modules/rf/rf_send.h"
 #include "modules/rf/rf_spectrum.h"
@@ -16,6 +17,7 @@
 
 void RFMenu::optionsMenu() {
     options = {
+        {"My Remotes",       rf_my_remotes              },
 #if !defined(LITE_VERSION)
         {"Frequency Finder", rf_frequency_finder        },
 #endif

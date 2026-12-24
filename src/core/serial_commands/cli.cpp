@@ -48,7 +48,9 @@ void SerialCli::setup() {
     createWifiCommands(&_cli);
 
 #ifndef LITE_VERSION
+#if !defined(FORK_SLIM)
     createWireCommands(&_cli);
+#endif
 #endif
 
 #ifdef USB_as_HID

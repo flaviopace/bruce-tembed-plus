@@ -897,6 +897,10 @@ int loopOptions(
             vTaskDelay(10 / portTICK_PERIOD_MS);
         }
 
+        // The knob moved during this pass, so the highlighted row is not the current one yet:
+        // drop the press instead of running an option the user has not seen.
+        if (redraw && SelPress) check(SelPress);
+
         /* Select and run function
         forceMenuOption is set by a SerialCommand to force a selection within the menu
         */

@@ -38,15 +38,18 @@ static bool rf_match_protocol(
     unsigned int tol = delay * RF_RECEIVE_TOLERANCE / 100;
     // Protocols that start high have their first data timing filtered out.
     unsigned int first = pro->inverted ? 2 : 1;
+    uint32_t dataUs = 0, dataUnits = 0;
 
     for (unsigned int i = first; i + 1 < changeCount; i += 2) {
         code <<= 1;
+        dataUs += timings[i] + timings[i + 1];
         if (rf_udiff(timings[i], delay * pro->zero.high) < tol &&
             rf_udiff(timings[i + 1], delay * pro->zero.low) < tol) {
-            // zero bit
+            dataUnits += pro->zero.high + pro->zero.low; // zero bit
         } else if (rf_udiff(timings[i], delay * pro->one.high) < tol &&
                    rf_udiff(timings[i + 1], delay * pro->one.low) < tol) {
             code |= 1; // one bit
+            dataUnits += pro->one.high + pro->one.low;
         } else {
             return false;
         }
@@ -60,7 +63,9 @@ static bool rf_match_protocol(
         if ((pro->flags & RF_PF_FIXED_LEN) && nbits != pro->bits) return false;
         out.key = code;
         out.Bit = nbits;
-        out.te = delay;
+        // Replay speed: measured on the data bits, because the gap / sync ratio differs between
+        // remotes. Whole bits (one high + one low) also cancel the receiver's pulse stretching.
+        out.te = dataUnits ? (dataUs + dataUnits / 2) / dataUnits : delay;
         out.protocol = pro->name;
         return true;
     }

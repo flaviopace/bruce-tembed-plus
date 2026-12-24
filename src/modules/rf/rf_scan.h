@@ -85,6 +85,11 @@ private:
     bool listDirty = true;
     int hopCount = 0; // hops since the last priority frequency
     int priorityIdx = 0;
+    int gapHops = 0; // hops left between the predefined frequencies
+    int gapBand = -1;
+    float gapMhz = 0.f;
+    float recheckFreq = 0.f; // where something was just heard
+    int recheckLeft = 0;
     // Strongest signal heard recently by the range scan, shown on the status row.
     float peakFreq = 0.f;
     int peakRssi = 0;
@@ -124,6 +129,7 @@ private:
     void init_freqs();
     bool fast_scan();
     float next_scan_frequency();
+    float next_gap_frequency();
     void move_selection(int step);
     void draw_capture_list();
     String scan_status() const;
@@ -138,7 +144,11 @@ void display_info(
 );
 void display_signal_data(RfCodes received, bool headless = false);
 
-bool rfSaveSignal(float frequency, RfCodes codes, bool raw, char *key, bool autoSave = false);
+// name: file name without extension; empty = automatic (rcs / raw).
+bool rfSaveSignal(
+    float frequency, RfCodes codes, bool raw, char *key, bool autoSave = false, const String &name = ""
+);
+bool rf_is_rolling_code(const RfCodes &code);
 
 String rf_scan(float start_freq, float stop_freq, int max_loops = -1);
 // Keeps native ProtoPirate reception armed while the previous capture is decoded.

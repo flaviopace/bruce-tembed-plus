@@ -16,6 +16,9 @@ struct RfReading {
 int rf_level(int samples);
 // Steps around `center` with a narrow filter and returns the strongest point.
 RfReading rf_measure_fine(float center);
+// Climbs from a frequency where something was heard to the transmitter, then measures it. A strong
+// signal is heard several MHz away. `threshold` is the level that counts as a signal.
+RfReading rf_measure_near(RfReading heard, int threshold);
 
 // Measures the frequency of a nearby transmitter: coarse sweep, then fine steps.
 void rf_frequency_finder();

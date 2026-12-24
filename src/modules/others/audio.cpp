@@ -491,6 +491,7 @@ bool playAudioFile(FS *fs, String filepath, PlaybackMode mode) {
     filepath.toLowerCase();
     if (filepath.endsWith(".txt") || filepath.endsWith(".rtttl")) generator = new AudioGeneratorRTTTL();
     else if (filepath.endsWith(".wav")) generator = new AudioGeneratorWAV();
+#if !defined(FORK_SLIM) // The decoders are large; WAV stays because playTone() needs it
     else if (filepath.endsWith(".mod")) generator = new AudioGeneratorMOD();
     else if (filepath.endsWith(".opus")) generator = new AudioGeneratorOpus();
     else if (filepath.endsWith(".aac")) generator = new AudioGeneratorAAC();
@@ -499,6 +500,7 @@ bool playAudioFile(FS *fs, String filepath, PlaybackMode mode) {
         generator = new AudioGeneratorMP3();
         source = new AudioFileSourceID3(source);
     }
+#endif
 
     if (!generator) {
         Serial.println("ERROR: Unsupported audio format");

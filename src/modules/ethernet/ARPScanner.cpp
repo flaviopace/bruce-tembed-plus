@@ -289,7 +289,7 @@ void ARPScanner::afterScanOptions(const Host &host) {
                  host, wifiConnected
              ); // At this point we are sure that if user use WiFi is connected for sure
          }},
-#ifndef LITE_VERSION
+#if !defined(LITE_VERSION) && !defined(FORK_SLIM)
         {"SSH Connect", lambdaHelper(ssh_setup, host.ip.toString())},
 #endif
         {"Station Deauth",
