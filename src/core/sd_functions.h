@@ -5,6 +5,7 @@
 #include <LittleFS.h>
 #include <SD.h>
 #include <SPI.h>
+#include <functional>
 
 struct FileList {
     String filename;
@@ -41,6 +42,10 @@ String readLineFromFile(File myFile);
 String readSmallFile(FS &fs, const String &filepath);
 
 char *readBigFile(FS *fs, const String &filepath, bool binary = false, size_t *fileSize = NULL);
+
+bool readFileInBlocks(
+    FS &fs, const String &filepath, const std::function<bool(uint8_t *, size_t)> &useBlock
+);
 
 String md5File(FS &fs, const String &filepath);
 

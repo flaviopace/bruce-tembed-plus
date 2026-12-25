@@ -52,6 +52,23 @@ uint32_t listCallback(cmd *c) {
     return true;
 }
 
+// With the USB buffer full, write() sends only a part: wait for the reader, but not forever.
+static bool writeAll(uint8_t *data, size_t size) {
+    unsigned long lastProgress = millis();
+    while (size > 0) {
+        size_t sent = serialDevice->write(data, size);
+        if (sent > 0) {
+            data += sent;
+            size -= sent;
+            lastProgress = millis();
+        } else {
+            if (millis() - lastProgress > 500) return false;
+            delay(1);
+        }
+    }
+    return true;
+}
+
 uint32_t readCallback(cmd *c) {
     Command cmd(c);
 
@@ -66,8 +83,9 @@ uint32_t readCallback(cmd *c) {
     FS *fs;
     if (!getFsStorage(fs) || !(*fs).exists(filepath)) return false;
 
-    serialDevice->println(readSmallFile(*fs, filepath));
-    return true;
+    bool complete = readFileInBlocks(*fs, filepath, writeAll);
+    serialDevice->println();
+    return complete;
 }
 
 uint32_t md5Callback(cmd *c) {

@@ -61,7 +61,8 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   fissi). `Edit` rinomina ed elimina. Per i rolling code chiede conferma.
 - `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`. `Search = All MHz` copre tutte le bande della radio.
 - `src/modules/rf/rf_scan.*`: stato leggibile, ripresa automatica, scheda del segnale (FIXED/ROLLING), nome al
-  salvataggio, conferma prima di Replay. La scansione copre anche gli spazi tra le frequenze predefinite.
+  salvataggio, conferma prima di Replay. La scansione copre anche gli spazi tra le frequenze predefinite:
+  provata con un telecomando vero fuori elenco.
 - `src/modules/rf/protocols/rf_codec.cpp`: il TE salvato è misurato sui bit, non sulla pausa tra due trame.
 
 ## Trappole
@@ -76,11 +77,14 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - I menu Config non pubblicano la lista sulla seriale: `options` mostra quella precedente.
 - In My Remotes ogni voce **trasmette**: via seriale leggere solo l'elenco e uscire con `nav esc`.
 - `rf rx <freq> -raw` via seriale ha mandato in crash la scheda (assert `xTaskPriorityDisinherit`).
-- `cat` via seriale rifiuta i file grandi, come le catture RAW.
+- Fino alla 0.5.0 `cat`, `md5` e `crc32` via seriale su file oltre 4 KB (le catture RAW) bloccavano la console finché
+  non si premeva un tasto sulla scheda. Dalla 0.5.1 leggono a blocchi (`readFileInBlocks()`). `readSmallFile()` ha
+  ancora quel limite e quell'avviso: non usarla nei comandi seriali.
+- Via seriale ogni comando diverso da `nav` e `option` torna al menu: chiude la schermata aperta, e con Scan/copy le
+  catture non salvate vanno perse.
 
 ## Da confermare
 - L'invio da My Remotes e il nuovo TE non sono ancora stati provati su un ricevitore vero.
-- La scansione tra le frequenze predefinite non è ancora stata provata con un telecomando fuori elenco.
 
 ## Prossimi passi
 - Avviso prima di uscire da Scan/copy con segnali non salvati.

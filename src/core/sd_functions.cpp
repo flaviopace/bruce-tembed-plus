@@ -474,28 +474,52 @@ size_t getFileSize(FS &fs, String filepath) {
     return fileSize;
 }
 
+/***************************************************************************************
+** Function name: readFileInBlocks
+** Description:   read a file of any size without loading it in memory nor showing messages.
+**                useBlock returns false to stop. True only if the whole file was read
+***************************************************************************************/
+bool readFileInBlocks(
+    FS &fs, const String &filepath, const std::function<bool(uint8_t *, size_t)> &useBlock
+) {
+    File file = fs.open(filepath, FILE_READ);
+    if (!file || file.isDirectory()) return false;
+
+    uint8_t block[256];
+    size_t left = file.size();
+    for (int count = 1; left > 0; count++) {
+        size_t len = file.read(block, min(left, sizeof(block)));
+        if (len == 0 || !useBlock(block, len)) return false;
+        left -= len;
+        if (count % 64 == 0) delay(1); // let the other tasks run
+    }
+    return true;
+}
+
 String md5File(FS &fs, const String &filepath) {
     if (!fs.exists(filepath)) return "";
-    String txt = readSmallFile(fs, filepath);
     MD5Builder md5;
     md5.begin();
-    md5.add(txt);
+    bool complete = readFileInBlocks(fs, filepath, [&](uint8_t *data, size_t len) {
+        md5.add(data, len);
+        return true;
+    });
+    if (!complete) return "";
     md5.calculate();
     return (md5.toString());
 }
 
 String crc32File(FS &fs, const String &filepath) {
     if (!fs.exists(filepath)) return "";
-    String txt = readSmallFile(fs, filepath);
-    // derived from
-    // https://techoverflow.net/2022/08/05/how-to-compute-crc32-with-ethernet-polynomial-0x04c11db7-on-esp32-crc-h/
-    uint32_t romCRC =
-        (~esp_rom_crc32_le((uint32_t)~(0xffffffff), (const uint8_t *)txt.c_str(), txt.length())) ^ 0xffffffff;
+    uint32_t crc = 0; // the ROM function takes the previous result to continue
+    bool complete = readFileInBlocks(fs, filepath, [&](uint8_t *data, size_t len) {
+        crc = esp_rom_crc32_le(crc, data, len);
+        return true;
+    });
+    if (!complete) return "";
 
     char s[18] = {0};
-    char crcBytes[4] = {0};
-    memcpy(crcBytes, &romCRC, sizeof(uint32_t));
-    snprintf(s, sizeof(s), "%02X%02X%02X%02X\n", crcBytes[3], crcBytes[2], crcBytes[1], crcBytes[0]);
+    snprintf(s, sizeof(s), "%08lX\n", (unsigned long)crc);
     return (String(s));
 }
 
