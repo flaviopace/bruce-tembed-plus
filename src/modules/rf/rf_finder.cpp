@@ -16,6 +16,10 @@
 #define FINDER_HISTORY 5
 #define FINDER_SAME_MHZ 0.05f // readings closer than this are the same transmitter
 #define FINDER_TOO_CLOSE -35 // dBm, the receiver starts to overload
+#define HUNT_PRIORITY_EVERY 8 // hops between two visits to a priority frequency
+#define HUNT_GAP_HOPS 2 // hops between the predefined frequencies after each of them
+#define HUNT_GAP_STEP 0.60f // MHz, slightly less than the RF_HUNT_BW filter
+#define HUNT_RECHECKS 10 // about 55 ms, longer than the pause between two frames
 #define FINDER_RSSI_MIN -100
 #define FINDER_RSSI_MAX -20
 
@@ -70,6 +74,86 @@ RfReading rf_measure_near(RfReading heard, int threshold) {
     }
     RfReading exact = rf_measure_fine(best.mhz);
     return exact.rssi > threshold ? exact : best;
+}
+
+// Most common frequencies for European remotes: visited more often than the others.
+static const float hunt_priority_freqs[] = {433.920f, 868.350f};
+
+// Where the space between the predefined frequencies is scanned too: some remotes are off the
+// list. Not all of 779-928 MHz, or mobile phones would keep stopping the scan.
+static const float hunt_gap_bands[][2] = {{280.f, 348.f}, {387.f, 464.f}, {863.f, 870.f}};
+
+void RfHunter::reset() {
+    hits = 0;
+    recheckLeft = 0;
+}
+
+float RfHunter::nextGap() {
+    const int range = bruceConfigPins.rfScanRange;
+    const int lowest = range > 2 ? 0 : range;
+    const int highest = range > 2 ? 2 : range;
+    if (gapBand < lowest || gapBand > highest) {
+        gapBand = lowest;
+        gapMhz = hunt_gap_bands[gapBand][0];
+    } else if (gapMhz > hunt_gap_bands[gapBand][1]) {
+        gapBand = gapBand == highest ? lowest : gapBand + 1;
+        gapMhz = hunt_gap_bands[gapBand][0];
+    }
+    const float mhz = gapMhz;
+    gapMhz += HUNT_GAP_STEP;
+    return mhz;
+}
+
+// Next frequency to probe: walks the predefined ones and the space between them and, every
+// few hops, goes back to one of the priority frequencies that belong to the range.
+float RfHunter::next() {
+    if (recheckLeft > 0) {
+        recheckLeft--;
+        return recheckFreq;
+    }
+
+    const int *limits = range_limits[bruceConfigPins.rfScanRange];
+    if (++hopCount >= HUNT_PRIORITY_EVERY) {
+        hopCount = 0;
+        const int count = sizeof(hunt_priority_freqs) / sizeof(hunt_priority_freqs[0]);
+        for (int i = 0; i < count; i++) {
+            float mhz = hunt_priority_freqs[priorityIdx];
+            priorityIdx = (priorityIdx + 1) % count;
+            if (mhz >= subghz_frequency_list[limits[0]] && mhz <= subghz_frequency_list[limits[1]]) return mhz;
+        }
+    }
+    if (gapHops > 0) {
+        gapHops--;
+        return nextGap();
+    }
+    gapHops = HUNT_GAP_HOPS;
+    if (idx < limits[0] || idx > limits[1]) idx = limits[0];
+    return subghz_frequency_list[idx++];
+}
+
+bool RfHunter::step(int threshold, RfReading &found) {
+    last.mhz = next();
+    rf_hop(last.mhz, RF_HUNT_BW);
+    last.rssi = rf_level(3);
+    tft.drawPixel(0, 0, 0); // To make sure CC1101 shared with TFT works properly
+    if (last.rssi <= threshold) {
+        if (recheckLeft == 0) hits = 0; // it was a glitch
+        return false;
+    }
+
+    heard[hits++] = last;
+    // The same place comes round again only after a couple of seconds: insist now.
+    recheckFreq = last.mhz;
+    recheckLeft = HUNT_RECHECKS;
+    if (hits < TRIES) return false;
+
+    RfReading rough = heard[0];
+    for (const RfReading &reading : heard)
+        if (reading.rssi > rough.rssi) rough = reading;
+    reset();
+    // The wide filter also hears the neighbours: measure the real frequency.
+    found = rf_measure_near(rough, threshold);
+    return true;
 }
 
 namespace {

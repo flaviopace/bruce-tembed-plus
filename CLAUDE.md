@@ -60,9 +60,12 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - `src/modules/rf/rf_remotes.*`: **My Remotes**, i `.sub` di `/BruceRF` inviati con un clic (20 ripetizioni per i codici
   fissi). `Edit` rinomina ed elimina. Per i rolling code chiede conferma.
 - `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`. `Search = All MHz` copre tutte le bande della radio.
+  `RfHunter` è la ricerca di un trasmettitore usata sia da Scan/copy sia da Record RAW: le frequenze si cambiano lì.
 - `src/modules/rf/rf_scan.*`: stato leggibile, ripresa automatica, scheda del segnale (FIXED/ROLLING), nome al
   salvataggio, conferma prima di Replay. La scansione copre anche gli spazi tra le frequenze predefinite:
   provata con un telecomando vero fuori elenco.
+- `src/modules/rf/record.cpp`: Record RAW cerca sulle stesse frequenze di Scan/copy, le misura e non salva più quella
+  trovata come fissa. Usa lo stesso ricevitore (`RfRxSession`). ESC durante la ricerca e `Main Menu` escono davvero.
 - `src/modules/rf/protocols/rf_codec.cpp`: il TE salvato è misurato sui bit, non sulla pausa tra due trame.
 
 ## Trappole
@@ -71,7 +74,10 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - L'elenco `subghz_frequency_list` ha dei buchi: con il filtro da 650 kHz ogni frequenza copre circa ±0,33 MHz.
 - La scansione riempie i buchi in 280-348, 387-464 e 863-870 MHz. Non nel resto di 779-928: ci sono i cellulari.
 - TE ricavato dalla pausa: può essere sbagliato del 15%, perché il rapporto pausa/bit cambia da un telecomando all'altro.
-- `RfRxSession::begin(false)` risintonizza sulla frequenza salvata: se la radio è già pronta passare `true`.
+- `RfRxSession::begin(false)` e `setup_rf_rx(false)` risintonizzano sulla frequenza salvata: se la radio è già pronta
+  passare `true`.
+- Una cattura RMT va chiusa dopo una pausa più lunga di quella tra due trame (30 ms, come `RfRxSession`). Con 12 ms
+  Record RAW perdeva l'inizio di quasi ogni trama: tra una cattura e l'altra il ricevitore non è armato.
 - `settings rfModule|rfFreq|rfScanRange|rfFxdFreq` via seriale **senza valore li azzera**. Per leggerli:
   `cat /brucePins.conf`. Valori giusti: 1, 433.92, 3, 0.
 - I menu Config non pubblicano la lista sulla seriale: `options` mostra quella precedente.
@@ -84,7 +90,7 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   catture non salvate vanno perse.
 
 ## Da confermare
-- L'invio da My Remotes e il nuovo TE non sono ancora stati provati su un ricevitore vero.
+- L'invio da My Remotes, il `Replay` di Record RAW e il nuovo TE non sono ancora stati provati su un ricevitore vero.
 
 ## Prossimi passi
 - Avviso prima di uscire da Scan/copy con segnali non salvati.

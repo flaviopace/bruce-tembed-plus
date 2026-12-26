@@ -20,6 +20,37 @@ RfReading rf_measure_fine(float center);
 // signal is heard several MHz away. `threshold` is the level that counts as a signal.
 RfReading rf_measure_near(RfReading heard, int threshold);
 
+// Looks for a transmitter on the saved scan range. Shared by Scan/copy and Record RAW, so that both
+// cover the same frequencies: the predefined ones, the space between them and, more often than the
+// others, 433.92 and 868.35 MHz.
+class RfHunter {
+public:
+    static constexpr int TRIES = 3; // readings above the threshold before a signal is believed
+
+    RfReading last; // latest frequency probed
+    int hits = 0;   // readings above the threshold so far
+
+    // Forgets a signal heard halfway. The position inside the range is kept.
+    void reset();
+    // Probes one frequency, about 5 ms. Returns true when a transmitter was found: `found` is then
+    // its measured frequency. The radio has to be in RX, with the hopping profile.
+    bool step(int threshold, RfReading &found);
+
+private:
+    RfReading heard[TRIES];
+    int idx = 0;
+    int hopCount = 0; // hops since the last priority frequency
+    int priorityIdx = 0;
+    int gapHops = 0; // hops left between the predefined frequencies
+    int gapBand = -1;
+    float gapMhz = 0.f;
+    float recheckFreq = 0.f; // where something was just heard
+    int recheckLeft = 0;
+
+    float next();
+    float nextGap();
+};
+
 // Measures the frequency of a nearby transmitter: coarse sweep, then fine steps.
 void rf_frequency_finder();
 

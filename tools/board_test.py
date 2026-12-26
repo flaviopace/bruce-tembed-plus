@@ -61,4 +61,12 @@ for feature in ("Frequency Finder", "Scan/copy"):
     cmd("nav sel", 2)
     pick("Main Menu")
     expect_main()
+print("Record RAW", end=": ", flush=True)
+pick("RF")
+pick("Record RAW")
+log = pick("All ranges") + read(5)
+if re.search("Guru|Backtrace|rst:", log):
+    sys.exit("FAIL: crash\n" + log)
+cmd("nav esc", 2)  # cancels the search, or stops a recording that has just started
+expect_main()
 print(cmd("uptime"))

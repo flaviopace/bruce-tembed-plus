@@ -2,10 +2,9 @@
 #define __RF_SCAN_H__
 
 #include "protocols/rf_decoder.h"
+#include "rf_finder.h"
 #include "rf_utils.h"
 #include "structs.h"
-
-#define _MAX_TRIES 3
 
 // Bound both the entry count and retained payload bytes (200 kB total).
 // Full PSRAM builds capture up to 8192 symbols; other boards retain 256.
@@ -70,11 +69,8 @@ private:
     float pinnedFreq = 0.f;
     char hexString[64];
     float frequency = 0.f;
-    uint8_t _try = 0;
-    FreqFound _freqs[_MAX_TRIES]; // get the best RSSI out of _MAX_TRIES
-    int idx = range_limits[bruceConfigPins.rfScanRange][0];
+    RfHunter hunter;
     float found_freq = 0.f;
-    int rssi = -80;
     int rssiThreshold = -65;
 
     // Capture list shown on the scan screen: every signal kept in memory until
@@ -83,13 +79,6 @@ private:
     int selected = 0;
     int scrollOffset = 0;
     bool listDirty = true;
-    int hopCount = 0; // hops since the last priority frequency
-    int priorityIdx = 0;
-    int gapHops = 0; // hops left between the predefined frequencies
-    int gapBand = -1;
-    float gapMhz = 0.f;
-    float recheckFreq = 0.f; // where something was just heard
-    int recheckLeft = 0;
     // Strongest signal heard recently by the range scan, shown on the status row.
     float peakFreq = 0.f;
     int peakRssi = 0;
@@ -126,15 +115,12 @@ private:
     // Utils
     /////////////////////////////////////////////////////////////////////////////////////
     void enable_receive();
-    void init_freqs();
     bool fast_scan();
-    float next_scan_frequency();
-    float next_gap_frequency();
     void move_selection(int step);
     void draw_capture_list();
     String scan_status() const;
     void draw_status_line(const String &text, bool highlight);
-    void update_scan_status(float mhz);
+    void update_scan_status();
     String capture_label(int index) const;
 };
 

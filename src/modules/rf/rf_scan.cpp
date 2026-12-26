@@ -18,10 +18,6 @@
 #include <sstream>
 
 #define RF_SCAN_LOCK_TIMEOUT_MS 10000 // resume hopping when a locked frequency stays silent
-#define RF_SCAN_PRIORITY_EVERY 8 // hops between two visits to a priority frequency
-#define RF_SCAN_GAP_HOPS 2 // hops between the predefined frequencies after each of them
-#define RF_SCAN_GAP_STEP 0.60f // MHz, slightly less than the RF_HUNT_BW filter
-#define RF_SCAN_RECHECKS 10 // about 55 ms, longer than the pause between two frames
 #define RF_SCAN_PEAK_HOLD_MS 2000 // keep the last signal heard on the status row
 #define RF_M5_SCAN_COOLDOWN_MS 500
 #define RF_M5_SCAN_DUPLICATE_MS 1500
@@ -173,7 +169,7 @@ void RFScan::loop() {
             restartScan = true;
             continue;
         }
-        if (frequency <= 0) init_freqs();
+        if (frequency <= 0) hunter.reset();
 
         // Do not leave an armed RMT receiver attached while frequency hunting
         // changes CC1101 registers or tears down its SPI/pin configuration.
@@ -231,103 +227,22 @@ void RFScan::enable_receive() {
 #endif
 }
 
-void RFScan::init_freqs() {
-    for (int i = 0; i < _MAX_TRIES; i++) {
-        _freqs[i].freq = 433.92;
-        _freqs[i].rssi = -75;
-    }
-    _try = 0;
-    recheckLeft = 0;
-}
-
-// Most common frequencies for European remotes: visited more often than the others.
-static const float rf_priority_freqs[] = {433.920f, 868.350f};
-
-// Where the space between the predefined frequencies is scanned too: some remotes are off the
-// list. Not all of 779-928 MHz, or mobile phones would keep stopping the scan.
-static const float rf_gap_bands[][2] = {{280.f, 348.f}, {387.f, 464.f}, {863.f, 870.f}};
-
-float RFScan::next_gap_frequency() {
-    const int range = bruceConfigPins.rfScanRange;
-    const int first = range > 2 ? 0 : range;
-    const int last = range > 2 ? 2 : range;
-    if (gapBand < first || gapBand > last) {
-        gapBand = first;
-        gapMhz = rf_gap_bands[gapBand][0];
-    } else if (gapMhz > rf_gap_bands[gapBand][1]) {
-        gapBand = gapBand == last ? first : gapBand + 1;
-        gapMhz = rf_gap_bands[gapBand][0];
-    }
-    const float mhz = gapMhz;
-    gapMhz += RF_SCAN_GAP_STEP;
-    return mhz;
-}
-
-// Next frequency to probe: walks the predefined ones and the space between them and, every
-// few hops, goes back to one of the priority frequencies that belong to the range.
-float RFScan::next_scan_frequency() {
-    if (recheckLeft > 0) {
-        recheckLeft--;
-        return recheckFreq;
-    }
-
-    const int *limits = range_limits[bruceConfigPins.rfScanRange];
-    if (++hopCount >= RF_SCAN_PRIORITY_EVERY) {
-        hopCount = 0;
-        const int count = sizeof(rf_priority_freqs) / sizeof(rf_priority_freqs[0]);
-        for (int i = 0; i < count; i++) {
-            float mhz = rf_priority_freqs[priorityIdx];
-            priorityIdx = (priorityIdx + 1) % count;
-            if (mhz >= subghz_frequency_list[limits[0]] && mhz <= subghz_frequency_list[limits[1]]) return mhz;
-        }
-    }
-    if (gapHops > 0) {
-        gapHops--;
-        return next_gap_frequency();
-    }
-    gapHops = RF_SCAN_GAP_HOPS;
-    if (idx < limits[0] || idx > limits[1]) idx = limits[0];
-    return subghz_frequency_list[idx++];
-}
-
 bool RFScan::fast_scan() {
-    float checkFrequency = next_scan_frequency();
-    rf_hop(checkFrequency, RF_HUNT_BW);
-    rssi = rf_level(3);
-    tft.drawPixel(0, 0, 0); // To make sure CC1101 shared with TFT works properly
-    if (rssi > rssiThreshold) {
-        _freqs[_try].freq = checkFrequency;
-        _freqs[_try].rssi = rssi;
-        _try++;
-        // The same place comes round again only after a couple of seconds: insist now.
-        recheckFreq = checkFrequency;
-        recheckLeft = RF_SCAN_RECHECKS;
-        if (_try >= _MAX_TRIES) {
-            int max_index = 0;
-            for (int i = 1; i < _MAX_TRIES; ++i) {
-                if (_freqs[i].rssi > _freqs[max_index].rssi) { max_index = i; }
-            }
-
-            // The wide filter also hears the neighbours: measure the real frequency.
-            RfReading rough;
-            rough.mhz = _freqs[max_index].freq;
-            rough.rssi = _freqs[max_index].rssi;
-            float found = rf_measure_near(rough, rssiThreshold).mhz;
-            if (!autoResume) bruceConfigPins.setRfFreq(found, 1); // change to fixed frequency
-            frequency = found;
-            lockedAtMs = millis();
-            peakFreq = 0;
-            setMHZ(frequency);
-            Serial.println("Frequency Found: " + String(frequency));
-            // Stop RMT before resetting the radio and its shared pins.
-            _rx.end();
-            deinitRfModule();
-
-            return true;
-        }
-    } else if (recheckLeft == 0) _try = 0; // it was a glitch
-    update_scan_status(checkFrequency);
-    return false;
+    RfReading found;
+    if (!hunter.step(rssiThreshold, found)) {
+        update_scan_status();
+        return false;
+    }
+    if (!autoResume) bruceConfigPins.setRfFreq(found.mhz, 1); // change to fixed frequency
+    frequency = found.mhz;
+    lockedAtMs = millis();
+    peakFreq = 0;
+    setMHZ(frequency);
+    Serial.println("Frequency Found: " + String(frequency));
+    // Stop RMT before resetting the radio and its shared pins.
+    _rx.end();
+    deinitRfModule();
+    return true;
 }
 
 void keeloq_identify(RfCodes &instance) {
@@ -757,19 +672,19 @@ void RFScan::draw_status_line(const String &text, bool highlight) {
 
 // The scan hops every ~5ms, far too fast to read, so only frequencies where something
 // was heard are shown: the strongest one, held on screen for a while.
-void RFScan::update_scan_status(float mhz) {
+void RFScan::update_scan_status() {
     unsigned long now = millis();
     if (peakFreq > 0 && now - peakMs > RF_SCAN_PEAK_HOLD_MS) peakFreq = 0;
-    if (rssi > rssiThreshold && (peakFreq <= 0 || rssi >= peakRssi)) {
-        peakFreq = mhz;
-        peakRssi = rssi;
+    if (hunter.last.rssi > rssiThreshold && (peakFreq <= 0 || hunter.last.rssi >= peakRssi)) {
+        peakFreq = hunter.last.mhz;
+        peakRssi = hunter.last.rssi;
         peakMs = now;
     }
     if (now - lastStatusMs < 100) return;
     lastStatusMs = now;
 
     String text = peakFreq > 0 ? "Signal " + String(peakFreq) + " MHz " + String(peakRssi) + "dBm " +
-                                     String((int)_try) + "/" + String(_MAX_TRIES)
+                                     String(hunter.hits) + "/" + String(RfHunter::TRIES)
                                : scan_status();
     if (text == lastStatus) return;
     lastStatus = text;

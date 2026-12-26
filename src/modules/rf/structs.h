@@ -24,12 +24,6 @@ struct RawRecordingStatus {
     unsigned long lastRssiUpdate = 0;
 };
 
-struct FreqFound {
-    float freq;
-    int rssi;
-};
-
-
 struct Protocol {
     uint16_t pulseLength; // base pulse length in microseconds, e.g. 350
     HighLow syncFactor;

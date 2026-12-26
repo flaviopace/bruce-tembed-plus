@@ -1,16 +1,10 @@
 #include "record.h"
+#include "core/utils.h"
 #include "protocols/rf_config.h"
 #include "protocols/rf_decoder.h"
+#include "rf_finder.h"
 #include "rf_utils.h"
 #include <ELECHOUSE_CC1101_SRC_DRV.h>
-static bool
-record_rmt_rx_done_callback(rmt_channel_t *channel, const rmt_rx_done_event_data_t *edata, void *user_data) {
-    BaseType_t high_task_wakeup = pdFALSE;
-    QueueHandle_t receive_queue = (QueueHandle_t)user_data;
-    // send the received RMT symbols to the parser task
-    xQueueSendFromISR(receive_queue, edata, &high_task_wakeup);
-    return high_task_wakeup == pdTRUE;
-}
 float phase = 0.0;
 float lastPhase = 2 * PI;
 unsigned long lastAnimationUpdate = 0;
@@ -48,7 +42,7 @@ void rf_raw_record_draw(RawRecordingStatus status) {
         // The frequency scan function calls the animation
     } else if (!status.recordingStarted) {
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.print("Waiting for signal...");
+        tft.print("Waiting for signal on " + String(status.frequency) + " MHz...");
         sinewave_animation();
     } else if (status.recordingFinished) {
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
@@ -114,6 +108,14 @@ static size_t rf_durations_to_rmt_symbols(const std::vector<int> &durations, rmt
     return symbolCount;
 }
 
+static void rf_raw_record_start(RawRecordingStatus &status) {
+    if (status.recordingStarted) return;
+    status.firstSignalTime = millis();
+    status.recordingStarted = true;
+    tft.drawPixel(0, 0, 0);
+    tft.fillRect(10, 30, tftWidth - 20, tftHeight - 40, bruceConfig.bgColor);
+}
+
 static void rf_raw_record_accept_capture(
     RawRecording &recorded, RawRecordingStatus &status, bool &fakeRssiPresent, rmt_symbol_word_t *code,
     size_t codeLength, unsigned long long signalDuration
@@ -128,13 +130,25 @@ static void rf_raw_record_accept_capture(
         unsigned long signalDurationMs = signalDuration / RMT_1MS_TICKS;
         uint16_t gap = (uint16_t)(receivedTime - status.lastSignalTime - signalDurationMs - 5);
         recorded.gaps.push_back(gap);
-    } else {
-        status.firstSignalTime = receivedTime;
-        status.recordingStarted = true;
-        tft.drawPixel(0, 0, 0);
-        tft.fillRect(10, 30, tftWidth - 20, tftHeight - 40, bruceConfig.bgColor);
     }
+    rf_raw_record_start(status);
     status.lastSignalTime = receivedTime;
+}
+
+static void rf_raw_record_poll(
+    RfRxSession &rx, RawRecording &recorded, RawRecordingStatus &status, bool &fakeRssiPresent
+) {
+    std::vector<int> durations;
+    if (!rx.poll(durations) || durations.size() < 5) return;
+
+    rmt_symbol_word_t *code = nullptr;
+    size_t codeLength = rf_durations_to_rmt_symbols(durations, &code);
+    if (codeLength == 0) return;
+
+    unsigned long long signalDuration = 0;
+    for (int d : durations) signalDuration += abs(d);
+    rf_raw_record_accept_capture(recorded, status, fakeRssiPresent, code, codeLength, signalDuration);
+    RF_DBG("raw record: durations=%u symbols=%u", (unsigned)durations.size(), (unsigned)codeLength);
 }
 
 static void rf_raw_record_update_status(
@@ -153,58 +167,28 @@ static void rf_raw_record_update_status(
     }
 }
 
-// TODO: replace frequency scans throughout rf.cpp with this unified function
-#define FREQUENCY_SCAN_MAX_TRIES 5
-float rf_freq_scan() {
-    float frequency = 0;
-    int idx = range_limits[bruceConfigPins.rfScanRange][0];
-    uint8_t attempt = 0;
-    int rssi = -80, rssiThreshold = -65;
+#define RECORD_THRESHOLD -65 // dBm, same as Scan/copy
+#define RECORD_ANIMATION_MS 100 // a full redraw takes longer than a hop
 
-    FreqFound best_frequencies[FREQUENCY_SCAN_MAX_TRIES];
-    for (int i = 0; i < FREQUENCY_SCAN_MAX_TRIES; i++) {
-        best_frequencies[i].freq = 433.92;
-        best_frequencies[i].rssi = -75;
-    }
-
-    while (frequency <= 0 && !check(EscPress)) { // FastScan
-        sinewave_animation();
+// Looks for a transmitter on the same frequencies as Scan/copy. Returns 0 when cancelled.
+static float rf_freq_scan() {
+    RfHunter hunter;
+    RfReading found;
+    unsigned long animatedAt = 0;
+    while (!check(EscPress)) {
         previousMillis = millis();
-        if (bruceConfigPins.rfModule == CC1101_SPI_MODULE) {
-            if (idx < range_limits[bruceConfigPins.rfScanRange][0] ||
-                idx > range_limits[bruceConfigPins.rfScanRange][1]) {
-                idx = range_limits[bruceConfigPins.rfScanRange][0];
-            }
-            float checkFrequency = subghz_frequency_list[idx];
-            setMHZ(checkFrequency);
-            tft.drawPixel(0, 0, 0); // To make sure CC1101 shared with TFT works properly
-            vTaskDelay(5 / portTICK_PERIOD_MS);
-            rssi = ELECHOUSE_cc1101.getRssi();
-            if (rssi > rssiThreshold) {
-                best_frequencies[attempt].freq = checkFrequency;
-                best_frequencies[attempt].rssi = rssi;
-                attempt++;
-                if (attempt >= FREQUENCY_SCAN_MAX_TRIES) {
-                    int max_index = 0;
-                    for (int i = 1; i < FREQUENCY_SCAN_MAX_TRIES; ++i) {
-                        if (best_frequencies[i].rssi > best_frequencies[max_index].rssi) { max_index = i; }
-                    }
-
-                    bruceConfigPins.setRfFreq(best_frequencies[max_index].freq, 1);
-                    frequency = best_frequencies[max_index].freq;
-                    Serial.println("Frequency Found: " + String(frequency));
-                    deinitRfModule();
-                    initRfModule("rx", frequency);
-                }
-            }
-            ++idx;
-        } else {
-
-            frequency = 433.92;
-            bruceConfigPins.setRfFreq(433.92, 1);
+        check(SelPress); // a pending press would cut the measure of the frequency short
+        if (hunter.step(RECORD_THRESHOLD, found)) {
+            Serial.println("Frequency Found: " + String(found.mhz));
+            return found.mhz;
+        }
+        // Not while a signal is being checked: it may last only a moment.
+        if (hunter.hits == 0 && millis() - animatedAt >= RECORD_ANIMATION_MS) {
+            sinewave_animation();
+            animatedAt = millis();
         }
     }
-    return frequency;
+    return 0;
 }
 
 void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu) {
@@ -218,137 +202,72 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu) {
     drawMainBorder();
 
     if (rssiFeature) rf_range_selection(bruceConfigPins.rfFreq);
+    if (homeRequested()) {
+        returnToMenu = true;
+        return;
+    }
 
     tft.fillScreen(bruceConfig.bgColor);
     drawMainBorder();
     rf_raw_record_draw(status);
 
-    // Initialize RF module and update display
-    initRfModule(
-        "rx", 433.92
-    ); // Frequency scan doesnt work when initializing the module with a different frequency
+    status.frequency = bruceConfigPins.rfFreq;
+    if (rssiFeature && !bruceConfigPins.rfFxdFreq) {
+        rf_set_session_fixed(false); // hopping profile
+        if (!initRfModule("rx", 433.92)) {
+            returnToMenu = true;
+            return;
+        }
+        status.frequency = rf_freq_scan();
+        deinitRfModule();
+        if (status.frequency <= 0) { // cancelled
+            returnToMenu = true;
+            return;
+        }
+    }
+
+    // Record with the fixed-frequency profile, but do not save the frequency found as the fixed
+    // one: the next recording would listen only there. Replay uses the same profile.
+    rf_set_session_fixed(true);
+    if (!initRfModule("rx", status.frequency)) {
+        returnToMenu = true;
+        return;
+    }
     Serial.println("RF Module Initialized");
-
-    // Set frequency if fixed frequency mode is enabled
-    if (bruceConfigPins.rfModule == CC1101_SPI_MODULE) {
-        if (bruceConfigPins.rfFxdFreq || !rssiFeature) status.frequency = bruceConfigPins.rfFreq;
-        else status.frequency = rf_freq_scan();
-    } else status.frequency = bruceConfigPins.rfFreq;
-
-    // Something went wrong with scan, probably it was cancelled
-    if (status.frequency < 300) return;
     recorded.frequency = status.frequency;
-    setMHZ(status.frequency);
 
     // Erase sinewave animation
     tft.drawPixel(0, 0, 0);
     tft.fillRect(10, 30, tftWidth - 20, tftHeight - 40, bruceConfig.bgColor);
     rf_raw_record_draw(status);
 
-    // Start recording
+    // Start recording. The same receiver as Scan/copy: it keeps the repeated frames in one capture.
+    // Closing a capture at every pause lost the start of the following frame.
     delay(200);
-    if (bruceConfigPins.rfModule == M5_RF_MODULE) {
-        RfRxSession rx;
-        if (!rx.begin()) {
-            deinitRfModule();
-            return;
-        }
-        Serial.println("M5 GPIO RAW recorder initialized");
-
-        while (!status.recordingFinished) {
-            previousMillis = millis();
-
-            std::vector<int> durations;
-            if (rx.poll(durations)) {
-                if (durations.size() >= 5) {
-                    rmt_symbol_word_t *code = nullptr;
-                    size_t codeLength = rf_durations_to_rmt_symbols(durations, &code);
-                    if (codeLength > 0) {
-                        unsigned long long signalDuration = 0;
-                        for (int d : durations) signalDuration += abs(d);
-                        rf_raw_record_accept_capture(
-                            recorded, status, fakeRssiPresent, code, codeLength, signalDuration
-                        );
-                        RF_DBG(
-                            "m5 raw record: durations=%u symbols=%u",
-                            (unsigned)durations.size(),
-                            (unsigned)codeLength
-                        );
-                    }
-                }
-            }
-
-            rf_raw_record_update_status(status, fakeRssiPresent, rssiFeature);
-
-            if (status.firstSignalTime > 0 && millis() - status.firstSignalTime >= 20000)
-                status.recordingFinished = true;
-            if (check(SelPress) && status.recordingStarted) status.recordingFinished = true;
-            if (check(EscPress)) {
-                status.recordingFinished = true;
-                returnToMenu = true;
-            }
-            rf_raw_record_draw(status);
-            vTaskDelay(pdMS_TO_TICKS(10));
-        }
-
-        Serial.println("Recording stopped.");
-        rx.end();
+    RfRxSession rx;
+#if defined(BOARD_HAS_PSRAM) && !defined(LITE_VERSION)
+    const bool receiving = rx.begin(true, 8192);
+#else
+    const bool receiving = rx.begin(true);
+#endif
+    if (!receiving) {
         deinitRfModule();
+        returnToMenu = true;
         return;
     }
-
-    rmt_channel_handle_t rx_ch = NULL;
-    rx_ch = setup_rf_rx();
-    if (rx_ch == NULL) return;
-    ESP_LOGI("RMT_SPECTRUM", "register RX done callback");
-    QueueHandle_t receive_queue = xQueueCreate(1, sizeof(rmt_rx_done_event_data_t));
-    assert(receive_queue);
-    rmt_rx_event_callbacks_t cbs = {
-        .on_recv_done = record_rmt_rx_done_callback,
-    };
-    ESP_ERROR_CHECK(rmt_rx_register_event_callbacks(rx_ch, &cbs, receive_queue));
-    ESP_ERROR_CHECK(rmt_enable(rx_ch));
-    rmt_receive_config_t receive_config = {
-        .signal_range_min_ns = 3000,     // 10us minimum signal duration
-        .signal_range_max_ns = 12000000, // 24ms maximum signal duration
-    };
-    rmt_symbol_word_t item[64];
-    rmt_rx_done_event_data_t rx_data;
-    ESP_ERROR_CHECK(rmt_receive(rx_ch, item, sizeof(item), &receive_config));
-    Serial.println("RMT Initialized");
+    Serial.println("RAW recorder initialized");
 
     while (!status.recordingFinished) {
         previousMillis = millis();
-        size_t rx_size = 0;
-        rmt_symbol_word_t *rx_items = NULL;
-        if (xQueueReceive(receive_queue, &rx_data, 0) == pdPASS) {
-            rx_size = rx_data.num_symbols;
-            rx_items = rx_data.received_symbols;
-        }
-        if (rx_size != 0) {
-            bool valid_signal = false;
-            if (rx_size >= 5) valid_signal = true;
-            if (valid_signal) {         // ignore codes shorter than 5 items
-                rmt_symbol_word_t *code = (rmt_symbol_word_t *)malloc(rx_size * sizeof(rmt_symbol_word_t));
+        rf_raw_record_poll(rx, recorded, status, fakeRssiPresent);
+        // The capture arrives when the remote is released: show at once that it is being recorded.
+        if (rssiFeature && !status.recordingStarted && ELECHOUSE_cc1101.getRssi() > RECORD_THRESHOLD)
+            rf_raw_record_start(status);
 
-                // Gap calculation
-                unsigned long long signalDuration = 0;
-                for (size_t i = 0; i < rx_size; i++) {
-                    code[i] = rx_items[i];
-                    signalDuration += rx_items[i].duration0 + rx_items[i].duration1;
-                }
-                rf_raw_record_accept_capture(recorded, status, fakeRssiPresent, code, rx_size, signalDuration);
-            }
-            ESP_ERROR_CHECK(rmt_receive(rx_ch, item, sizeof(item), &receive_config));
-            rx_size = 0;
-        }
-        vTaskDelay(pdMS_TO_TICKS(1));
-
-        // Periodically update RSSI
         rf_raw_record_update_status(status, fakeRssiPresent, rssiFeature);
 
         // Stop recording after 20 seconds
-        if (status.firstSignalTime > 0 && millis() - status.firstSignalTime >= 20000)
+        if (status.recordingStarted && millis() - status.firstSignalTime >= 20000)
             status.recordingFinished = true;
         if (check(SelPress) && status.recordingStarted) status.recordingFinished = true;
         if (check(EscPress)) {
@@ -356,12 +275,26 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu) {
             returnToMenu = true;
         }
         rf_raw_record_draw(status);
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
-    Serial.println("Recording stopped.");
-    rmt_disable(rx_ch);
-    rmt_del_channel(rx_ch);
-    vQueueDelete(receive_queue);
+
+    // With the remote still pressed the capture is not over yet: silence the radio to get it.
+    if (rssiFeature && !returnToMenu) {
+        ELECHOUSE_cc1101.setSidle();
+        const unsigned long stoppedAt = millis();
+        while (millis() - stoppedAt < 100) {
+            rf_raw_record_poll(rx, recorded, status, fakeRssiPresent);
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
+    }
+
+    Serial.println("Recording stopped: " + String(recorded.codes.size()) + " captures");
+    rx.end();
     deinitRfModule();
+    if (recorded.codes.empty() && !returnToMenu) {
+        displayError("Nothing recorded", true);
+        returnToMenu = true;
+    }
 }
 
 int rf_raw_record_options(bool saved) {
@@ -404,8 +337,9 @@ void rf_raw_record() {
             rf_raw_record_create(recorded, returnToMenu);
         }
 
-        if (returnToMenu || check(EscPress)) return;
+        if (returnToMenu || check(EscPress)) break;
         option = rf_raw_record_options(saved);
+        if (homeRequested()) break;
         vTaskDelay(pdMS_TO_TICKS(1));
     }
     for (auto &code : recorded.codes) free(code);
@@ -413,5 +347,5 @@ void rf_raw_record() {
     recorded.codeLengths.clear();
     recorded.gaps.clear();
     recorded.frequency = 0;
-    return;
+    rf_set_session_fixed(false);
 }
