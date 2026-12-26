@@ -67,6 +67,10 @@ pick("Record RAW")
 log = pick("All ranges") + read(5)
 if re.search("Guru|Backtrace|rst:", log):
     sys.exit("FAIL: crash\n" + log)
+took = re.search(r"whole range in (\d+) ms", log)
+if took and int(took[1]) > 3000:
+    sys.exit(f"FAIL: the search takes {took[1]} ms, a short press would be missed")
+print(took[0] if took else "search time not measured", end=", ", flush=True)
 cmd("nav esc", 2)  # cancels the search, or stops a recording that has just started
 expect_main()
 print(cmd("uptime"))

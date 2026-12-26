@@ -13,12 +13,14 @@
 #define FINDER_WIDE_TAIL 12 // steps still checked after a hit: a strong signal is heard early
 #define NEAR_STEPS 5 // of FINDER_WIDE_STEP on each side
 #define NEAR_PASSES 5
+#define NEAR_LOSS 4 // dB a carrier may lose in the narrow filter; wideband splatter loses about 10
 #define FINDER_HISTORY 5
 #define FINDER_SAME_MHZ 0.05f // readings closer than this are the same transmitter
 #define FINDER_TOO_CLOSE -35 // dBm, the receiver starts to overload
-#define HUNT_PRIORITY_EVERY 8 // hops between two visits to a priority frequency
-#define HUNT_GAP_HOPS 2 // hops between the predefined frequencies after each of them
-#define HUNT_GAP_STEP 0.60f // MHz, slightly less than the RF_HUNT_BW filter
+#define HUNT_PRIORITY_EVERY 24 // hops between two visits to the priority frequencies, about 0.2 s
+#define HUNT_STEP 0.60f // MHz, slightly less than the RF_HUNT_BW filter
+#define HUNT_SURVEY_STEP 1.2f // MHz, about 0.3 s for a whole band
+#define HUNT_BASE_LOSS 10 // dB
 #define HUNT_RECHECKS 10 // about 55 ms, longer than the pause between two frames
 #define FINDER_RSSI_MIN -100
 #define FINDER_RSSI_MAX -20
@@ -56,7 +58,7 @@ RfReading rf_measure_fine(float center) {
     return best;
 }
 
-RfReading rf_measure_near(RfReading heard, int threshold) {
+bool rf_measure_near(const RfReading &heard, RfReading &found) {
     RfReading best = heard;
     bool filterSet = false;
     for (int pass = 0; pass < NEAR_PASSES; pass++) {
@@ -72,40 +74,61 @@ RfReading rf_measure_near(RfReading heard, int threshold) {
         // Always twice: the pause between two frames can hide the right step once.
         if (pass > 0 && fabsf(best.mhz - center) < FINDER_WIDE_STEP / 2) break;
     }
-    RfReading exact = rf_measure_fine(best.mhz);
-    return exact.rssi > threshold ? exact : best;
+    found = rf_measure_fine(best.mhz);
+    const bool carrier = found.rssi >= best.rssi - NEAR_LOSS;
+    Serial.printf(
+        "Heard %.2f %d dBm, near %.2f %d dBm, narrow %.2f %d dBm: %s\n",
+        heard.mhz, heard.rssi, best.mhz, best.rssi, found.mhz, found.rssi, carrier ? "carrier" : "no carrier"
+    );
+    return carrier;
 }
 
 // Most common frequencies for European remotes: visited more often than the others.
 static const float hunt_priority_freqs[] = {433.920f, 868.350f};
 
-// Where the space between the predefined frequencies is scanned too: some remotes are off the
+// Scanned without holes, one for each entry of range_limits: some remotes are off the predefined
 // list. Not all of 779-928 MHz, or mobile phones would keep stopping the scan.
-static const float hunt_gap_bands[][2] = {{280.f, 348.f}, {387.f, 464.f}, {863.f, 870.f}};
+static const float hunt_bands[][2] = {{280.f, 348.f}, {387.f, 464.f}, {863.f, 870.f}};
 
 void RfHunter::reset() {
     hits = 0;
     recheckLeft = 0;
 }
 
-float RfHunter::nextGap() {
+void RfHunter::enterBand(int newBand) {
+    band = newBand;
+    bandMhz = hunt_bands[band][0];
+    listIdx = range_limits[band][0];
+}
+
+// Walks a band in small steps, then the predefined frequencies that lie outside of it.
+float RfHunter::nextInBand() {
     const int range = bruceConfigPins.rfScanRange;
     const int lowest = range > 2 ? 0 : range;
     const int highest = range > 2 ? 2 : range;
-    if (gapBand < lowest || gapBand > highest) {
-        gapBand = lowest;
-        gapMhz = hunt_gap_bands[gapBand][0];
-    } else if (gapMhz > hunt_gap_bands[gapBand][1]) {
-        gapBand = gapBand == highest ? lowest : gapBand + 1;
-        gapMhz = hunt_gap_bands[gapBand][0];
+    if (band < lowest || band > highest) {
+        enterBand(lowest);
+        startedAt = millis();
     }
-    const float mhz = gapMhz;
-    gapMhz += HUNT_GAP_STEP;
-    return mhz;
+    while (true) {
+        const float *limits = hunt_bands[band];
+        if (bandMhz <= limits[1]) {
+            const float mhz = bandMhz;
+            bandMhz += HUNT_STEP;
+            return mhz;
+        }
+        while (listIdx <= range_limits[band][1]) {
+            const float mhz = subghz_frequency_list[listIdx++];
+            if (mhz < limits[0] || mhz > limits[1]) return mhz;
+        }
+        if (band == highest && !timed) {
+            timed = true;
+            Serial.println("Search: whole range in " + String(millis() - startedAt) + " ms");
+        }
+        enterBand(band == highest ? lowest : band + 1);
+    }
 }
 
-// Next frequency to probe: walks the predefined ones and the space between them and, every
-// few hops, goes back to one of the priority frequencies that belong to the range.
 float RfHunter::next() {
     if (recheckLeft > 0) {
         recheckLeft--;
@@ -113,22 +136,51 @@ float RfHunter::next() {
     }
 
     const int *limits = range_limits[bruceConfigPins.rfScanRange];
+    const int count = sizeof(hunt_priority_freqs) / sizeof(hunt_priority_freqs[0]);
+    while (priorityIdx < count) {
+        const float mhz = hunt_priority_freqs[priorityIdx++];
+        if (mhz >= subghz_frequency_list[limits[0]] && mhz <= subghz_frequency_list[limits[1]]) return mhz;
+    }
     if (++hopCount >= HUNT_PRIORITY_EVERY) {
         hopCount = 0;
-        const int count = sizeof(hunt_priority_freqs) / sizeof(hunt_priority_freqs[0]);
-        for (int i = 0; i < count; i++) {
-            float mhz = hunt_priority_freqs[priorityIdx];
-            priorityIdx = (priorityIdx + 1) % count;
-            if (mhz >= subghz_frequency_list[limits[0]] && mhz <= subghz_frequency_list[limits[1]]) return mhz;
+        priorityIdx = 0;
+    }
+    return nextInBand();
+}
+
+// A strong transmitter is heard tens of MHz away, too far for rf_measure_near() to climb back:
+// looks for the strongest point of the whole band.
+static RfReading hunt_survey(const RfReading &heard) {
+    RfReading best = heard;
+    bool filterSet = false;
+    for (const auto &limits : hunt_bands) {
+        if (heard.mhz < limits[0] || heard.mhz > limits[1]) continue;
+        for (float mhz = limits[0]; mhz <= limits[1] && !EscPress && !SelPress; mhz += HUNT_SURVEY_STEP) {
+            rf_hop(mhz, filterSet ? 0 : RF_HUNT_BW);
+            filterSet = true;
+            const int rssi = rf_level(3);
+            if (rssi > best.rssi) best = {mhz, rssi};
         }
     }
-    if (gapHops > 0) {
-        gapHops--;
-        return nextGap();
+    return best;
+}
+
+// The antenna can hear a harmonic better than the remote itself: the third one of 300-309 MHz falls in
+// 900-928 MHz.
+// Looks for a transmitter at a half and at a third of what was heard in the upper band.
+static bool hunt_fundamental(const RfReading &heard, int threshold, RfReading &found) {
+    if (heard.mhz < 779.f || bruceConfigPins.rfScanRange <= 2) return false;
+    for (int n = 2; n <= 3; n++) {
+        RfReading base;
+        base.mhz = heard.mhz / n;
+        if (base.mhz < 280.f) continue;
+        rf_hop(base.mhz, RF_HUNT_BW);
+        base.rssi = rf_level(20); // longer than the pause between two frames
+        // A real 868 MHz transmitter is much weaker at 434.
+        if (base.rssi > threshold && base.rssi > heard.rssi - HUNT_BASE_LOSS && rf_measure_near(base, found))
+            return true;
     }
-    gapHops = HUNT_GAP_HOPS;
-    if (idx < limits[0] || idx > limits[1]) idx = limits[0];
-    return subghz_frequency_list[idx++];
+    return false;
 }
 
 bool RfHunter::step(int threshold, RfReading &found) {
@@ -152,8 +204,11 @@ bool RfHunter::step(int threshold, RfReading &found) {
         if (reading.rssi > rough.rssi) rough = reading;
     reset();
     // The wide filter also hears the neighbours: measure the real frequency.
-    found = rf_measure_near(rough, threshold);
-    return true;
+    if (hunt_fundamental(rough, threshold, found) || rf_measure_near(rough, found)) return true;
+    const RfReading strongest = hunt_survey(rough);
+    if (strongest.mhz != rough.mhz && rf_measure_near(strongest, found)) return true;
+    priorityIdx = 0; // the strong transmitter is often on one of these
+    return false;
 }
 
 namespace {

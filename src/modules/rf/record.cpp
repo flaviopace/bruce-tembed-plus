@@ -167,8 +167,8 @@ static void rf_raw_record_update_status(
     }
 }
 
-#define RECORD_THRESHOLD -65 // dBm, same as Scan/copy
-#define RECORD_ANIMATION_MS 100 // a full redraw takes longer than a hop
+#define RECORD_THRESHOLD -75 // dBm. A remote 1 m away can be as low as -72, the noise stays below -78
+#define RECORD_ANIMATION_MS 200 // a full redraw takes longer than a hop
 
 // Looks for a transmitter on the same frequencies as Scan/copy. Returns 0 when cancelled.
 static float rf_freq_scan() {

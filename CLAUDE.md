@@ -72,6 +72,12 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - Il CC1101 si ricalibra solo passando da IDLE a RX: per cambiare frequenza in ricezione usare `rf_hop()`, non `setMHZ()`.
 - `setMHZ()` sotto 280 o sopra 928 MHz si sintonizza su 433.92 senza avvisare sullo schermo.
 - L'elenco `subghz_frequency_list` ha dei buchi: con il filtro da 650 kHz ogni frequenza copre circa ±0,33 MHz.
+- Ogni cambio di banda commuta l'antenna e costa 10 ms, il doppio di un salto: `RfHunter` percorre una banda alla volta.
+  Un giro dura 1,6 s misurati; alternando le bande a ogni salto erano circa 5 s stimati. `board_test.py` lo controlla.
+- Un telecomando a 1 m può arrivare a soli -72 dBm, con il rumore sotto -78: la soglia di Record RAW è -75. In Scan/copy
+  il valore iniziale resta -65 e si cambia da `Threshold`.
+- Un segnale sentito con il filtro largo non basta per agganciare: `rf_measure_near()` controlla che resti con quello
+  stretto. Nella banda alta si sentono le armoniche dei telecomandi più bassi: `hunt_fundamental()` cerca la fondamentale.
 - La scansione riempie i buchi in 280-348, 387-464 e 863-870 MHz. Non nel resto di 779-928: ci sono i cellulari.
 - TE ricavato dalla pausa: può essere sbagliato del 15%, perché il rapporto pausa/bit cambia da un telecomando all'altro.
 - `RfRxSession::begin(false)` e `setup_rf_rx(false)` risintonizzano sulla frequenza salvata: se la radio è già pronta
@@ -90,6 +96,7 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   catture non salvate vanno perse.
 
 ## Da confermare
+- `hunt_fundamental()` (0.5.3) è installata e supera `board_test.py`, ma non è ancora stata provata con un telecomando vero.
 - L'invio da My Remotes, il `Replay` di Record RAW e il nuovo TE non sono ancora stati provati su un ricevitore vero.
 
 ## Prossimi passi
