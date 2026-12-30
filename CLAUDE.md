@@ -59,7 +59,9 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - `src/core/menu_items/RFMenu.cpp`: RF primo menu, con `My Remotes`, `Analyze` e `More`.
 - `src/modules/rf/rf_remotes.*`: **My Remotes**, i `.sub` di `/BruceRF` inviati con un clic (20 ripetizioni per i codici
   fissi). `Edit` rinomina ed elimina. Per i rolling code chiede conferma.
-- `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`. Parte con `Search = All MHz`, tutte le bande della radio.
+- `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`. `Search` = `Fast` (predefinito: 280-348, 387-464
+  e 863-870 MHz senza buchi), `All MHz` (anche il resto di 779-928, cellulari compresi) o `Common` (solo le predefinite).
+  Un giro misurato: 0,8 s, 1,5 s e 0,2 s.
   `RfHunter` è la ricerca di un trasmettitore usata sia da Scan/copy sia da Record RAW: le frequenze si cambiano lì.
 - `src/modules/rf/rf_scan.*`: stato leggibile, ripresa automatica, scheda del segnale (FIXED/ROLLING), nome al
   salvataggio, conferma prima di Replay. La scansione copre anche gli spazi tra le frequenze predefinite:

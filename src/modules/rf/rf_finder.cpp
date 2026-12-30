@@ -227,12 +227,21 @@ bool RfHunter::step(int threshold, RfReading &found) {
 }
 
 namespace {
+// What Frequency Finder sweeps, in the order of its menu.
+enum FinderSearch {
+    SEARCH_FAST,   // the bands used by remotes in Europe, without holes
+    SEARCH_ALL,    // every frequency the radio can tune, mobile phones included
+    SEARCH_COMMON, // only the predefined frequencies
+    SEARCH_COUNT
+};
+const char *const finderSearchNames[SEARCH_COUNT] = {"Fast", "All MHz", "Common"};
+
 struct Finder {
     int threshold = -65;
     RfReading shown;
     RfReading strongest; // of the last sweep, also below the threshold
     bool live = false;
-    bool everywhere = true; // sweep the whole bands, not only the usual frequencies
+    int search = SEARCH_FAST;
     float history[FINDER_HISTORY] = {0};
     bool full = true;
     RfAlert alert;
@@ -251,9 +260,12 @@ struct Finder {
         return best;
     }
 
-    // Every frequency the radio can tune, for remotes off the predefined list. About 2-3 s.
+    // Whole bands, for remotes off the predefined list.
     RfReading wide() {
-        static const float bands[][2] = {{280.f, 348.f}, {387.f, 464.f}, {779.f, 928.f}};
+        const bool all = search == SEARCH_ALL;
+        const float bands[][2] = {
+            {280.f, 348.f}, {387.f, 464.f}, {all ? 779.f : 863.f, all ? 928.f : 870.f}
+        };
         RfReading best;
         bool filterSet = false;
         int tail = 0;
@@ -344,7 +356,9 @@ struct Finder {
         options.push_back({"Threshold = " + String(threshold), [this]() {
                                threshold = threshold <= -85 ? -55 : threshold - 10;
                            }});
-        options.push_back({everywhere ? "Search = All MHz" : "Search = Common", [this]() { everywhere = !everywhere; }});
+        options.push_back({String("Search = ") + finderSearchNames[search], [this]() {
+                               search = (search + 1) % SEARCH_COUNT;
+                           }});
         options.push_back({"Clear", [this]() {
                                shown = RfReading();
                                for (float &mhz : history) mhz = 0.f;
@@ -373,7 +387,7 @@ struct Finder {
             RfReading found;
             if (live) found = rf_measure_fine(shown.mhz);
             else {
-                found = everywhere ? wide() : coarse();
+                found = search == SEARCH_COMMON ? coarse() : wide();
                 strongest = found;
                 if (found.rssi > threshold) {
                     // The narrow filter may miss the burst: keep the rough value then.
