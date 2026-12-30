@@ -59,7 +59,7 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - `src/core/menu_items/RFMenu.cpp`: RF primo menu, con `My Remotes`, `Analyze` e `More`.
 - `src/modules/rf/rf_remotes.*`: **My Remotes**, i `.sub` di `/BruceRF` inviati con un clic (20 ripetizioni per i codici
   fissi). `Edit` rinomina ed elimina. Per i rolling code chiede conferma.
-- `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`. `Search = All MHz` copre tutte le bande della radio.
+- `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`. Parte con `Search = All MHz`, tutte le bande della radio.
   `RfHunter` è la ricerca di un trasmettitore usata sia da Scan/copy sia da Record RAW: le frequenze si cambiano lì.
 - `src/modules/rf/rf_scan.*`: stato leggibile, ripresa automatica, scheda del segnale (FIXED/ROLLING), nome al
   salvataggio, conferma prima di Replay. La scansione copre anche gli spazi tra le frequenze predefinite:
@@ -73,12 +73,14 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - `setMHZ()` sotto 280 o sopra 928 MHz si sintonizza su 433.92 senza avvisare sullo schermo.
 - L'elenco `subghz_frequency_list` ha dei buchi: con il filtro da 650 kHz ogni frequenza copre circa ±0,33 MHz.
 - Ogni cambio di banda commuta l'antenna e costa 10 ms, il doppio di un salto: `RfHunter` percorre una banda alla volta.
-  Un giro dura 1,6 s misurati; alternando le bande a ogni salto erano circa 5 s stimati. `board_test.py` lo controlla.
+  Un giro dura circa 1 s misurato (1,6 s sulla 0.5.3); alternando le bande a ogni salto erano circa 5 s stimati. `board_test.py` lo controlla.
 - Un telecomando a 1 m può arrivare a soli -72 dBm, con il rumore sotto -78: la soglia di Record RAW è -75. In Scan/copy
   il valore iniziale resta -65 e si cambia da `Threshold`.
 - Un segnale sentito con il filtro largo non basta per agganciare: `rf_measure_near()` controlla che resti con quello
   stretto. Nella banda alta si sentono le armoniche dei telecomandi più bassi: `hunt_fundamental()` cerca la fondamentale.
-- La scansione riempie i buchi in 280-348, 387-464 e 863-870 MHz. Non nel resto di 779-928: ci sono i cellulari.
+- La ricerca (`hunt_bands`) copre 280-348 MHz senza buchi, 387-468 solo sulle frequenze predefinite e 863-870 senza buchi.
+  Niente 779 e 906-928 MHz: non si usano in Italia e ci sono i cellulari. Scelta della 0.5.4, compilata su Windows e
+  mai pubblicata: nella 0.5.5 è ricostruita dal firmware letto dalla scheda.
 - TE ricavato dalla pausa: può essere sbagliato del 15%, perché il rapporto pausa/bit cambia da un telecomando all'altro.
 - `RfRxSession::begin(false)` e `setup_rf_rx(false)` risintonizzano sulla frequenza salvata: se la radio è già pronta
   passare `true`.
@@ -96,11 +98,14 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   catture non salvate vanno perse.
 
 ## Confermato sul campo
-- 0.5.3, provata da Flavio (riferito il 2026-12-30): il cancello si apre con il segnale inviato dalla scheda. Funzionano
-  l'invio da My Remotes, il `Replay` di Record RAW, il nuovo TE e `hunt_fundamental()`.
+- Riferito da Flavio il 2026-12-30: i cancelli di casa (329,96 MHz) e garage (309,40 MHz) si aprono da My Remotes, sia con i
+  file RAW di Record RAW sia con quelli a codice di Scan/copy. Il nuovo TE (359 e 346) quindi funziona su ricevitori veri.
+
+## Da confermare
+- `hunt_fundamental()` con un telecomando vero.
 
 ## Prossimi passi
 - Avviso prima di uscire da Scan/copy con segnali non salvati.
 - Monitor 433/868: registro di chi trasmette e quando.
 - Misurare l'effetto della ricalibrazione a ogni salto e, se confermato, segnalarlo a Bruce.
-- Segnalare a Bruce la misura del TE (confermata su un ricevitore vero).
+- Segnalare a Bruce la misura del TE (confermata su due ricevitori veri).

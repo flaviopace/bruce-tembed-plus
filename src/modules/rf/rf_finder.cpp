@@ -58,14 +58,31 @@ RfReading rf_measure_fine(float center) {
     return best;
 }
 
+// What the search covers, one for each entry of range_limits. Only what is used in Italy and Europe: a
+// shorter pass catches shorter presses. 280-348 MHz has no holes, because some remotes are off the
+// predefined list. 387-468 MHz is only visited on the predefined frequencies.
+struct HuntBand {
+    float from, to;
+    float stepTo;   // walked in HUNT_STEP steps from `from` up to here, 0 = no steps
+    float listFrom; // then the predefined frequencies from here to `to`
+};
+static const HuntBand hunt_bands[] = {
+    {280.f, 350.f, 348.f, 350.f},
+    {387.f, 468.f, 0.f,   387.f},
+    {863.f, 870.f, 870.f, 868.f},
+};
+
 bool rf_measure_near(const RfReading &heard, RfReading &found) {
     RfReading best = heard;
     bool filterSet = false;
+    // Never climbs out of the band, towards the mobile phones above 870 MHz.
+    const HuntBand *band = hunt_bands;
+    while (heard.mhz > band->to && band < &hunt_bands[2]) band++;
     for (int pass = 0; pass < NEAR_PASSES; pass++) {
         const float center = best.mhz;
         for (int i = -NEAR_STEPS; i <= NEAR_STEPS && !EscPress && !SelPress; i++) {
             float mhz = center + i * FINDER_WIDE_STEP;
-            if (mhz < 280.0f || mhz > 928.0f) continue;
+            if (mhz < band->from || mhz > band->to) continue;
             rf_hop(mhz, filterSet ? 0 : RF_HUNT_BW);
             filterSet = true;
             int rssi = rf_level(4);
@@ -86,10 +103,6 @@ bool rf_measure_near(const RfReading &heard, RfReading &found) {
 // Most common frequencies for European remotes: visited more often than the others.
 static const float hunt_priority_freqs[] = {433.920f, 868.350f};
 
-// Scanned without holes, one for each entry of range_limits: some remotes are off the predefined
-// list. Not all of 779-928 MHz, or mobile phones would keep stopping the scan.
-static const float hunt_bands[][2] = {{280.f, 348.f}, {387.f, 464.f}, {863.f, 870.f}};
-
 void RfHunter::reset() {
     hits = 0;
     recheckLeft = 0;
@@ -97,11 +110,11 @@ void RfHunter::reset() {
 
 void RfHunter::enterBand(int newBand) {
     band = newBand;
-    bandMhz = hunt_bands[band][0];
+    bandMhz = hunt_bands[band].from;
     listIdx = range_limits[band][0];
 }
 
-// Walks a band in small steps, then the predefined frequencies that lie outside of it.
+// Walks a band in small steps, then its predefined frequencies.
 float RfHunter::nextInBand() {
     const int range = bruceConfigPins.rfScanRange;
     const int lowest = range > 2 ? 0 : range;
@@ -111,15 +124,15 @@ float RfHunter::nextInBand() {
         startedAt = millis();
     }
     while (true) {
-        const float *limits = hunt_bands[band];
-        if (bandMhz <= limits[1]) {
+        const HuntBand &limits = hunt_bands[band];
+        if (bandMhz <= limits.stepTo) {
             const float mhz = bandMhz;
             bandMhz += HUNT_STEP;
             return mhz;
         }
         while (listIdx <= range_limits[band][1]) {
             const float mhz = subghz_frequency_list[listIdx++];
-            if (mhz < limits[0] || mhz > limits[1]) return mhz;
+            if (mhz >= limits.listFrom && mhz <= limits.to) return mhz;
         }
         if (band == highest && !timed) {
             timed = true;
@@ -153,9 +166,9 @@ float RfHunter::next() {
 static RfReading hunt_survey(const RfReading &heard) {
     RfReading best = heard;
     bool filterSet = false;
-    for (const auto &limits : hunt_bands) {
-        if (heard.mhz < limits[0] || heard.mhz > limits[1]) continue;
-        for (float mhz = limits[0]; mhz <= limits[1] && !EscPress && !SelPress; mhz += HUNT_SURVEY_STEP) {
+    for (const HuntBand &limits : hunt_bands) {
+        if (heard.mhz < limits.from || heard.mhz > limits.to) continue;
+        for (float mhz = limits.from; mhz <= limits.to && !EscPress && !SelPress; mhz += HUNT_SURVEY_STEP) {
             rf_hop(mhz, filterSet ? 0 : RF_HUNT_BW);
             filterSet = true;
             const int rssi = rf_level(3);
@@ -217,7 +230,7 @@ struct Finder {
     RfReading shown;
     RfReading strongest; // of the last sweep, also below the threshold
     bool live = false;
-    bool everywhere = false; // sweep the whole bands instead of the usual frequencies
+    bool everywhere = true; // sweep the whole bands, not only the usual frequencies
     float history[FINDER_HISTORY] = {0};
     bool full = true;
     String lastInfo, lastPast;
