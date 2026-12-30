@@ -22,6 +22,8 @@ uint32_t alterOneColorChannel(uint32_t color, uint16_t newR, uint16_t newG, uint
 
 void beginLed();
 void blinkLed(int blinkTime = 50);
+// Steady light with the configured colour and brightness. Does nothing if LED blink is disabled.
+void ledAlert(bool on);
 
 void setLedColor(CRGB color);
 void setLedEffect(int effect);
@@ -41,6 +43,7 @@ void setLedBrightnessConfig();
 
 #else
 inline void blinkLed(int blinkTime = 50) {};
+inline void ledAlert(bool on) {};
 #endif
 
 #endif

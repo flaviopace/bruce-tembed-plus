@@ -109,6 +109,7 @@ void RFScan::setup() {
 // caller must break out of its loop: `exitRequested` to leave the feature,
 // `restartScan` to re-init the radio after the menu changed something.
 bool RFScan::handle_list_input() {
+    alert.tick();
 #ifdef HAS_3_BUTTONS
     // Prev and Esc share the same physical button on these boards, so a Prev tap
     // also raises EscPress. Drop it, otherwise scrolling up would quit the scan.
@@ -122,6 +123,7 @@ bool RFScan::handle_list_input() {
     }
 
     if (check(SelPress)) {
+        alert.stop();
         _rx.end(); // stop the RMT receiver while a menu is open
         deinitRfModule(); // release the shared bus before drawing the menu
         rf_clear_nav_state();
@@ -234,6 +236,7 @@ bool RFScan::fast_scan() {
         return false;
     }
     if (!autoResume) bruceConfigPins.setRfFreq(found.mhz, 1); // change to fixed frequency
+    alert.found();
     frequency = found.mhz;
     lockedAtMs = millis();
     peakFreq = 0;
@@ -321,7 +324,7 @@ bool RFScan::decode_signal(const std::vector<int> &durations) {
         if (!add_capture()) return false;
 
         Serial.println("Decoded signal captured: " + received.protocol);
-        blinkLed();
+        alert.found();
 
         frequency = 0;
         return true;
@@ -375,7 +378,7 @@ bool RFScan::read_raw(const std::vector<int> &durations) {
         if (!add_capture()) return false;
 
         Serial.println("Decoded signal captured: " + received.protocol);
-        blinkLed();
+        alert.found();
 
         frequency = 0;
         return true;
@@ -405,7 +408,7 @@ bool RFScan::read_raw(const std::vector<int> &durations) {
         if (!add_capture()) return false;
 
         Serial.println("Raw signal captured");
-        blinkLed();
+        alert.found();
         frequency = 0;
         return true;
     }
@@ -424,7 +427,7 @@ bool RFScan::read_raw(const std::vector<int> &durations) {
         if (!add_capture()) return false;
 
         Serial.println("Raw data captured");
-        blinkLed();
+        alert.found();
         frequency = 0;
         return true;
     }

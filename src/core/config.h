@@ -63,6 +63,7 @@ public:
     int ledBright = 50;
     uint32_t ledColor = 0x960064;
     int ledBlinkEnabled = 1;
+    int ledAlways = 0; // 0 = LEDs off, lit only when a signal is found
     int ledEffect = 0;
     int ledEffectSpeed = 5;
     int ledEffectDirection = 1;
@@ -159,6 +160,7 @@ public:
     void setLedColor(uint32_t value);
     void validateLedColorValue();
     void setLedBlinkEnabled(int value);
+    void setLedAlways(int value);
     void validateLedBlinkEnabledValue();
     void setLedEffect(int value);
     void validateLedEffectValue();

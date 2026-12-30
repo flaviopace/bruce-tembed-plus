@@ -2,6 +2,7 @@
 #include "core/display.h"
 #include "core/mykeyboard.h"
 #include "core/utils.h"
+#include "rf_alert.h"
 #include "rf_scan.h"
 #include "rf_utils.h"
 #include <globals.h>
@@ -233,13 +234,15 @@ struct Finder {
     bool everywhere = true; // sweep the whole bands, not only the usual frequencies
     float history[FINDER_HISTORY] = {0};
     bool full = true;
+    RfAlert alert;
     String lastInfo, lastPast;
 
     static bool interrupted() { return EscPress || SelPress; }
 
-    static RfReading coarse() {
+    RfReading coarse() {
         RfReading best;
         for (int i = range_limits[3][0]; i <= range_limits[3][1] && !interrupted(); i++) {
+            alert.tick();
             rf_hop(subghz_frequency_list[i], i == range_limits[3][0] ? RF_HUNT_BW : 0);
             int rssi = rf_level(2);
             if (rssi > best.rssi) best = {subghz_frequency_list[i], rssi};
@@ -248,13 +251,14 @@ struct Finder {
     }
 
     // Every frequency the radio can tune, for remotes off the predefined list. About 2-3 s.
-    RfReading wide() const {
+    RfReading wide() {
         static const float bands[][2] = {{280.f, 348.f}, {387.f, 464.f}, {779.f, 928.f}};
         RfReading best;
         bool filterSet = false;
         int tail = 0;
         for (const auto &band : bands) {
             for (float mhz = band[0]; mhz <= band[1] && !interrupted(); mhz += FINDER_WIDE_STEP) {
+                alert.tick();
                 rf_hop(mhz, filterSet ? 0 : RF_HUNT_BW);
                 filterSet = true;
                 int rssi = rf_level(2);
@@ -333,6 +337,7 @@ struct Finder {
     // Returns false when the finder has to close.
     bool menu() {
         bool capture = false;
+        alert.stop();
         options = {};
         if (shown.mhz > 0) options.push_back({"Capture on " + String(shown.mhz, 2), [&]() { capture = true; }});
         options.push_back({"Threshold = " + String(threshold), [this]() {
@@ -381,6 +386,7 @@ struct Finder {
 
             live = found.rssi > threshold;
             if (live) {
+                alert.found();
                 shown = found;
                 remember(found.mhz);
             }

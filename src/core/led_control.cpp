@@ -78,6 +78,8 @@ uint32_t alterOneColorChannel(uint32_t color, uint16_t newR, uint16_t newG, uint
     return ((r << 16) | (g << 8) | b);
 }
 
+static volatile bool ledAlertOn = false;
+
 TaskHandle_t ledEffectTaskHandle = NULL;
 
 void ledEffectTask(void *pvParameters) {
@@ -86,11 +88,31 @@ void ledEffectTask(void *pvParameters) {
     int currentLED = 0;
     int frame = 0;
     uint64_t start_time = esp_timer_get_time() / 1000;
+    bool alertShown = false;
     while (1) {
+        if (ledAlertOn) {
+            alertShown = true;
+            fill_solid(leds, LED_COUNT, CRGB(bruceConfig.ledColor));
+            FastLED.show();
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
+        if (!bruceConfig.ledAlways && !isPreviewLed) { // lit only by an alert, or while choosing a colour
+            alertShown = true;
+            fill_solid(leds, LED_COUNT, CRGB(CRGB::Black));
+            FastLED.show();
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
         CRGB baseColor = isPreviewLed ? previewLedColor : bruceConfig.ledColor;
         int ledEffect = isPreviewLed ? previewLedEffect : bruceConfig.ledEffect;
         int ledEffectSpeed = isPreviewLed ? previewLedEffectSpeed : bruceConfig.ledEffectSpeed;
         int ledEffectDirection = isPreviewLed ? previewLedEffectDirection : bruceConfig.ledEffectDirection;
+
+        if (alertShown) { // the solid effect and some others do not redraw every LED
+            alertShown = false;
+            fill_solid(leds, LED_COUNT, ledEffect == LED_EFFECT_SOLID ? baseColor : CRGB(CRGB::Black));
+        }
 
         if (ledEffect == LED_EFFECT_COLOR_CYCLE || ledEffect == LED_EFFECT_COLOR_WHEEL) {
             short delayMs = 50;
@@ -353,6 +375,13 @@ void blinkLed(int blinkTime) {
     delay(blinkTime);
     setLedBrightness(ledBrightFrom);
     ioExpander.turnPinOnOff(IO_EXP_VIBRO, LOW);
+}
+
+// Only the effect task draws, so the LEDs are never updated by two tasks at once.
+void ledAlert(bool on) {
+    if (on == ledAlertOn || (on && !bruceConfig.ledBlinkEnabled)) return;
+    ledAlertOn = on;
+    ledEffects(true);
 }
 
 void setLedColor(CRGB color) {
@@ -726,9 +755,10 @@ void setLedEffectDirectionConfig() {
 }
 
 void ledSetup() {
-    if (bruceConfig.ledEffect == LED_EFFECT_SOLID) { ledEffects(false); }
+    const bool useTask = bruceConfig.ledEffect > LED_EFFECT_SOLID || !bruceConfig.ledAlways;
+    if (!useTask) { ledEffects(false); }
 
-    if (bruceConfig.ledEffect > LED_EFFECT_SOLID) {
+    if (useTask) {
         ledEffects(true);
     } else setLedColor(bruceConfig.ledColor);
 }

@@ -2,6 +2,7 @@
 #define __RF_SCAN_H__
 
 #include "protocols/rf_decoder.h"
+#include "rf_alert.h"
 #include "rf_finder.h"
 #include "rf_utils.h"
 #include "structs.h"
@@ -70,6 +71,7 @@ private:
     char hexString[64];
     float frequency = 0.f;
     RfHunter hunter;
+    RfAlert alert;
     float found_freq = 0.f;
     int rssiThreshold = -65;
 

@@ -104,8 +104,17 @@ void ConfigMenu::ledMenu() {
             {"LED Brightness",
              [this]() {
                  beginLed();
+                 ledPreviewMode(true); // shows the brightness also when the LEDs are normally off
+                 setLedColor(bruceConfig.ledColor);
                  setLedBrightnessConfig();
+                 ledPreviewMode(false);
+                 ledSetup();
              }                                                                            },
+            {String("LED On: ") + (bruceConfig.ledAlways ? "Always" : "Signals"),
+             [this]() {
+                 bruceConfig.setLedAlways(!bruceConfig.ledAlways);
+                 ledSetup();
+             }},
             {String("LED Blink: ") + (bruceConfig.ledBlinkEnabled ? "ON" : "OFF"),
              [this]() {
                  // Toggle LED blink setting

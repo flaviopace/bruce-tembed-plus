@@ -64,6 +64,9 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - `src/modules/rf/rf_scan.*`: stato leggibile, ripresa automatica, scheda del segnale (FIXED/ROLLING), nome al
   salvataggio, conferma prima di Replay. La scansione copre anche gli spazi tra le frequenze predefinite:
   provata con un telecomando vero fuori elenco.
+- `src/modules/rf/rf_alert.*`: quando Frequency Finder o Scan/copy trovano qualcosa si accendono LED e schermo per 10 s.
+  Lo schermo si rispegne solo se prima era spento o attenuato. Colore e luminosità sono quelli dei menu Config: non fissarli
+  nel codice. `LED Config > LED On` = `Signals` (predefinito, LED spenti se non c'è un segnale) o `Always`.
 - `src/modules/rf/record.cpp`: Record RAW cerca sulle stesse frequenze di Scan/copy, le misura e non salva più quella
   trovata come fissa. Usa lo stesso ricevitore (`RfRxSession`). ESC durante la ricerca e `Main Menu` escono davvero.
 - `src/modules/rf/protocols/rf_codec.cpp`: il TE salvato è misurato sui bit, non sulla pausa tra due trame.
