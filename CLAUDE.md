@@ -7,6 +7,7 @@ Fork personale di [Bruce](https://github.com/BruceDevices/firmware) (base: relea
 - Dopo ogni modifica: build, installazione sulla scheda, test. **Se i test passano, commit e push senza chiedere.**
 - Non pubblicare una funzione radio finché non è stata provata con un segnale vero.
 - Il repo è **pubblico**: mai inserire codici di telecomandi, file `.sub` personali, password o dati di casa.
+  Nemmeno frequenze, protocolli o TE dei propri cancelli, nomi e luoghi: neanche nei messaggi di commit.
 - Il Jammer resta nel menu RF. La scansione resta su **tutte** le frequenze, con priorità a 433.92 e 868.35 MHz.
 - Versione in `include/fork_version.h`, da aumentare a ogni rilascio.
 
@@ -101,8 +102,7 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   catture non salvate vanno perse.
 
 ## Confermato sul campo
-- Riferito da Flavio il 2026-12-30: i cancelli di casa (329,96 MHz) e garage (309,40 MHz) si aprono da My Remotes, sia con i
-  file RAW di Record RAW sia con quelli a codice di Scan/copy. Il nuovo TE (359 e 346) quindi funziona su ricevitori veri.
+- L'invio da My Remotes funziona su ricevitori veri, sia con i file RAW sia con quelli a codice: il nuovo TE è confermato.
 
 ## Da confermare
 - `hunt_fundamental()` con un telecomando vero.
@@ -111,4 +111,4 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - Avviso prima di uscire da Scan/copy con segnali non salvati.
 - Monitor 433/868: registro di chi trasmette e quando.
 - Misurare l'effetto della ricalibrazione a ogni salto e, se confermato, segnalarlo a Bruce.
-- Segnalare a Bruce la misura del TE (confermata su due ricevitori veri).
+- Segnalare a Bruce la misura del TE (confermata su ricevitori veri).
