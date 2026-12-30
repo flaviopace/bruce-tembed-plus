@@ -95,12 +95,12 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - Via seriale ogni comando diverso da `nav` e `option` torna al menu: chiude la schermata aperta, e con Scan/copy le
   catture non salvate vanno perse.
 
-## Da confermare
-- `hunt_fundamental()` (0.5.3) è installata e supera `board_test.py`, ma non è ancora stata provata con un telecomando vero.
-- L'invio da My Remotes, il `Replay` di Record RAW e il nuovo TE non sono ancora stati provati su un ricevitore vero.
+## Confermato sul campo
+- 0.5.3, provata da Flavio (riferito il 2026-12-30): il cancello si apre con il segnale inviato dalla scheda. Funzionano
+  l'invio da My Remotes, il `Replay` di Record RAW, il nuovo TE e `hunt_fundamental()`.
 
 ## Prossimi passi
 - Avviso prima di uscire da Scan/copy con segnali non salvati.
 - Monitor 433/868: registro di chi trasmette e quando.
 - Misurare l'effetto della ricalibrazione a ogni salto e, se confermato, segnalarlo a Bruce.
-- Segnalare a Bruce la misura del TE, dopo averla confermata su un ricevitore.
+- Segnalare a Bruce la misura del TE (confermata su un ricevitore vero).
