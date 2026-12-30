@@ -66,7 +66,8 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   provata con un telecomando vero fuori elenco.
 - `src/modules/rf/rf_alert.*`: quando Frequency Finder o Scan/copy trovano qualcosa si accendono LED e schermo per 10 s.
   Lo schermo si rispegne solo se prima era spento o attenuato. Colore e luminosità sono quelli dei menu Config: non fissarli
-  nel codice. `LED Config > LED On` = `Signals` (predefinito, LED spenti se non c'è un segnale) o `Always`.
+  nel codice. `LED Config > LED Mode` = `Signals only` (predefinito: LED spenti anche nei menu, senza anteprima), `Always on`
+  o `Off`.
 - `src/modules/rf/rf_history.*`: `RF > History`, cosa hanno trovato Frequency Finder e Scan/copy e a che ora. Due soli file,
   `/BruceRF/history_last.txt` e `history_prev.txt`, al massimo 200 righe l'uno: il più vecchio si cancella solo quando una
   nuova sessione trova qualcosa. La scheda non ha un orologio a batteria: all'accensione riprende l'ultima ora salvata e
@@ -95,7 +96,8 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   Record RAW perdeva l'inizio di quasi ogni trama: tra una cattura e l'altra il ricevitore non è armato.
 - `settings rfModule|rfFreq|rfScanRange|rfFxdFreq` via seriale **senza valore li azzera**. Per leggerli:
   `cat /brucePins.conf`. Valori giusti: 1, 433.92, 3, 0.
-- I menu Config non pubblicano la lista sulla seriale: `options` mostra quella precedente.
+- I menu Config non pubblicano la lista sulla seriale: `options` mostra quella precedente. Il titolo invece è giusto: prima di
+  installare guardare quello, per non interrompere chi sta usando la scheda.
 - In My Remotes ogni voce **trasmette**: via seriale leggere solo l'elenco e uscire con `nav esc`.
 - `rf rx <freq> -raw` via seriale ha mandato in crash la scheda (assert `xTaskPriorityDisinherit`).
 - Fino alla 0.5.0 `cat`, `md5` e `crc32` via seriale su file oltre 4 KB (le catture RAW) bloccavano la console finché

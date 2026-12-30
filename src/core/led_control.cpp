@@ -97,7 +97,7 @@ void ledEffectTask(void *pvParameters) {
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
         }
-        if (!bruceConfig.ledAlways && !isPreviewLed) { // lit only by an alert, or while choosing a colour
+        if (bruceConfig.ledMode != LED_MODE_ALWAYS) { // no preview in the menus either
             alertShown = true;
             fill_solid(leds, LED_COUNT, CRGB(CRGB::Black));
             FastLED.show();
@@ -379,12 +379,13 @@ void blinkLed(int blinkTime) {
 
 // Only the effect task draws, so the LEDs are never updated by two tasks at once.
 void ledAlert(bool on) {
-    if (on == ledAlertOn || (on && !bruceConfig.ledBlinkEnabled)) return;
+    if (on == ledAlertOn || (on && bruceConfig.ledMode == LED_MODE_OFF)) return;
     ledAlertOn = on;
     ledEffects(true);
 }
 
 void setLedColor(CRGB color) {
+    if (bruceConfig.ledMode != LED_MODE_ALWAYS) return; // the effect task keeps them off
     if (isPreviewLed && previewLedEffect != LED_EFFECT_SOLID) {
         previewLedColor = color;
 #ifdef HAS_ENCODER_LED
@@ -475,8 +476,9 @@ void setLedColorConfig() {
 
         addOptionToMainMenu();
 
-        int selectedOption = loopOptions(options, idx);
-        if (selectedOption == -1 || selectedOption == options.size() - 1) {
+        // Only the custom colour comes back here: with a colour chosen the list looked frozen.
+        const int customColor = sizeof(colorMappings) / sizeof(colorMappings[0]);
+        if (loopOptions(options, idx) != customColor) {
             ledPreviewMode(false);
             ledSetup();
             return;
@@ -755,7 +757,7 @@ void setLedEffectDirectionConfig() {
 }
 
 void ledSetup() {
-    const bool useTask = bruceConfig.ledEffect > LED_EFFECT_SOLID || !bruceConfig.ledAlways;
+    const bool useTask = bruceConfig.ledEffect > LED_EFFECT_SOLID || bruceConfig.ledMode != LED_MODE_ALWAYS;
     if (!useTask) { ledEffects(false); }
 
     if (useTask) {

@@ -89,8 +89,14 @@ void ConfigMenu::displayUIMenu() {
 **********************************************************************/
 #ifdef HAS_RGB_LED
 void ConfigMenu::ledMenu() {
+    static const char *ledModes[] = {"Signals only", "Always on", "Off"}; // LED_MODE_*
     while (true) {
         std::vector<Option> localOptions = {
+            {String("LED Mode: ") + ledModes[bruceConfig.ledMode],
+             [this]() {
+                 bruceConfig.setLedMode((bruceConfig.ledMode + 1) % 3);
+                 ledSetup();
+             }                                                                            },
             {"LED Color",
              [this]() {
                  beginLed();
@@ -104,17 +110,8 @@ void ConfigMenu::ledMenu() {
             {"LED Brightness",
              [this]() {
                  beginLed();
-                 ledPreviewMode(true); // shows the brightness also when the LEDs are normally off
-                 setLedColor(bruceConfig.ledColor);
                  setLedBrightnessConfig();
-                 ledPreviewMode(false);
-                 ledSetup();
              }                                                                            },
-            {String("LED On: ") + (bruceConfig.ledAlways ? "Always" : "Signals"),
-             [this]() {
-                 bruceConfig.setLedAlways(!bruceConfig.ledAlways);
-                 ledSetup();
-             }},
             {String("LED Blink: ") + (bruceConfig.ledBlinkEnabled ? "ON" : "OFF"),
              [this]() {
                  // Toggle LED blink setting

@@ -6,6 +6,11 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
+// When the LEDs are lit (bruceConfig.ledMode)
+#define LED_MODE_SIGNALS 0 // only when a signal is found, never while using the menus
+#define LED_MODE_ALWAYS 1  // always, with the configured effect
+#define LED_MODE_OFF 2     // never
+
 #define LED_EFFECT_SOLID 0
 #define LED_COLOR_BREATHE 1
 #define LED_EFFECT_COLOR_CYCLE 2
@@ -22,7 +27,7 @@ uint32_t alterOneColorChannel(uint32_t color, uint16_t newR, uint16_t newG, uint
 
 void beginLed();
 void blinkLed(int blinkTime = 50);
-// Steady light with the configured colour and brightness. Does nothing if LED blink is disabled.
+// Steady light with the configured colour and brightness. Does nothing with LED_MODE_OFF.
 void ledAlert(bool on);
 
 void setLedColor(CRGB color);

@@ -29,7 +29,7 @@ JsonDocument BruceConfig::toJson() const {
     setting["ledBright"] = ledBright;
     setting["ledColor"] = String(ledColor, HEX);
     setting["ledBlinkEnabled"] = ledBlinkEnabled;
-    setting["ledAlways"] = ledAlways;
+    setting["ledMode"] = ledMode;
     setting["ledEffect"] = ledEffect;
     setting["ledEffectSpeed"] = ledEffectSpeed;
     setting["ledEffectDirection"] = ledEffectDirection;
@@ -241,7 +241,7 @@ void BruceConfig::fromFile(bool checkFS) {
         log_e("Fail");
     }
     // Missing in the files written by older versions: the default is fine, no need to save again.
-    if (!setting["ledAlways"].isNull()) ledAlways = setting["ledAlways"].as<int>() ? 1 : 0;
+    if (!setting["ledMode"].isNull()) ledMode = constrain(setting["ledMode"].as<int>(), 0, 2);
     if (!setting["ledEffect"].isNull()) {
         ledEffect = setting["ledEffect"].as<int>();
     } else {
@@ -612,8 +612,8 @@ void BruceConfig::validateLedBlinkEnabledValue() {
     if (ledBlinkEnabled > 1) ledBlinkEnabled = 1;
 }
 
-void BruceConfig::setLedAlways(int value) {
-    ledAlways = value ? 1 : 0;
+void BruceConfig::setLedMode(int value) {
+    ledMode = constrain(value, 0, 2);
     saveFile();
 }
 
