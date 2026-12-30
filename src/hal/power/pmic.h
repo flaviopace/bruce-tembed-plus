@@ -10,7 +10,8 @@ bool hal_pmic_init_via_callbacks(
     uint8_t address, PmicI2cFptr readReg, PmicI2cFptr writeReg, uint16_t input_current_limit_ma = 3250
 );
 
-void hal_pmic_shutdown();
+void hal_pmic_shutdown(); // cuts the battery: no effect while USB is connected
+bool hal_pmic_usb_connected();
 void hal_pmic_enable_otg(); // 5V boost output
 void hal_pmic_disable_otg();
 bool hal_pmic_is_charging();

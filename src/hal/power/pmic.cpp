@@ -19,6 +19,8 @@ static void applyOperatingPoint(
     ppm.enableMeasure();
     ppm.disableOTG();
     ppm.enableCharge();
+    // A shutdown asked with USB connected leaves the battery cut, and it would not charge.
+    ppm.enableBatterPowerPath();
 }
 #endif
 
@@ -48,6 +50,14 @@ bool hal_pmic_init_via_callbacks(
     (void)readReg;
     (void)writeReg;
     (void)input_current_limit_ma;
+    return false;
+#endif
+}
+
+bool hal_pmic_usb_connected() {
+#if defined(PMIC_BQ25896)
+    return ppm.isVbusIn();
+#else
     return false;
 #endif
 }

@@ -79,6 +79,8 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - `src/modules/rf/protocols/rf_codec.cpp`: il TE salvato è misurato sui bit, non sulla pausa tra due trame.
 
 ## Trappole
+- Il BQ25896 spegne la scheda solo a batteria: con l'USB collegato `Power Off` manda in deep sleep (0.5.10). Prima non
+  succedeva nulla e la batteria restava scollegata. In deep sleep la porta USB sparisce: si risveglia col tasto laterale.
 - Il CC1101 si ricalibra solo passando da IDLE a RX: per cambiare frequenza in ricezione usare `rf_hop()`, non `setMHZ()`.
 - `setMHZ()` sotto 280 o sopra 928 MHz si sintonizza su 433.92 senza avvisare sullo schermo.
 - L'elenco `subghz_frequency_list` ha dei buchi: con il filtro da 650 kHz ogni frequenza copre circa ±0,33 MHz.

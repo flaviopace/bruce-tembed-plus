@@ -1,4 +1,5 @@
 #include "core/bus_HAL.h"
+#include "core/display.h"
 #include "core/powerSave.h"
 #include <bq27220.h>
 #include <globals.h>
@@ -210,12 +211,6 @@ void _setBrightness(uint8_t brightval) { hal_bright_set(TFT_BL, brightval); }
 **********************************************************************/
 void InputHandler(void) { hal_encoder_poll(encoderCfg()); }
 
-void powerOff() {
-#ifdef T_EMBED_1101
-    hal_pmic_shutdown();
-#endif
-}
-
 void powerDownNFC() {
     // The onboard PN532 is wired to sys_i2c (shared with the PMIC/gauge on the CC1101 variant).
     // Leasing that bus means no second Wire.begin() on it; begin() resets the chip through RST
@@ -241,6 +236,41 @@ void powerDownCC1101() {
     if (!initRfModule("rx", bruceConfigPins.rfFreq)) { Serial.println("Can't init CC1101"); }
 
     ELECHOUSE_cc1101.goSleep();
+}
+
+#ifdef T_EMBED_1101
+// Everything off, the side button wakes the board up.
+static void enterDeepSleep() {
+    tft.fillScreen(bruceConfig.bgColor);
+    while (digitalRead(BK_BTN) == BTN_ACT) delay(10);
+    delay(200);
+    powerDownNFC();
+    powerDownCC1101();
+    turnOffDisplay();
+    tft.sleep(true);
+    delay(1000); // Delay for debouncing ;)
+    digitalWrite(PIN_POWER_ON, LOW);
+    esp_sleep_enable_ext0_wakeup(GPIO_NUM_6, LOW);
+    esp_deep_sleep_start();
+}
+
+void goToDeepSleep() { enterDeepSleep(); }
+#endif
+
+void powerOff() {
+#ifdef T_EMBED_1101
+    // The charger can only cut the battery: with USB connected the board would stay on.
+    if (hal_pmic_usb_connected()) {
+        Serial.println("Power off: USB connected, deep sleep instead");
+        displayInfo("USB connected: sleep only");
+        delay(2000);
+    } else {
+        Serial.println("Power off");
+        hal_pmic_shutdown();
+        delay(2000); // the power goes away here
+    }
+    enterDeepSleep();
+#endif
 }
 
 /*********************************************************************
@@ -349,17 +379,7 @@ void checkReboot() {
             } else {
                 // DEEP SLEEP MODE: Normal text, 3 seconds
                 if (countDown >= SLEEP_TIMEOUT + 1) {
-                    // Execute deep sleep
-                    tft.fillScreen(bruceConfig.bgColor);
-                    while (digitalRead(BK_BTN) == BTN_ACT);
-                    delay(200);
-                    powerDownNFC();
-                    powerDownCC1101();
-                    tft.sleep(true);
-                    delay(1000); // Delay for debouncing ;)
-                    digitalWrite(PIN_POWER_ON, LOW);
-                    esp_sleep_enable_ext0_wakeup(GPIO_NUM_6, LOW);
-                    esp_deep_sleep_start();
+                    enterDeepSleep();
                 }
 
                 // Display countdown
