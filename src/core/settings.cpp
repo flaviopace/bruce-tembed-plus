@@ -1029,6 +1029,7 @@ void setClock() {
         settimeofday(&tv, nullptr);
 #endif
         clock_set = true;
+        clock_estimated = false;
     }
 }
 

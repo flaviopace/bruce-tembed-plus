@@ -62,6 +62,8 @@ int getBattery() {
     return (percent == 0) ? 1 : percent;
 }
 
+bool clock_estimated = false;
+
 void updateClockTimezone() {
     timeClient.begin();
     timeClient.update();
@@ -82,6 +84,7 @@ void updateClockTimezone() {
     rtc.setTime(localTime);
     updateTimeStr(rtc.getTimeStruct());
     clock_set = true;
+    clock_estimated = false;
 #endif
     // Update Internal clock to system time
     struct timeval tv = {.tv_sec = localTime};
@@ -126,6 +129,7 @@ void restorePersistedClock() {
         if (epoch > 1735689600UL) { // sanity: only restore a plausible time (after 2025-01-01)
             rtc.setTime((unsigned long)epoch);
             clock_set = true;
+            clock_estimated = true;
             struct timeval tv = {.tv_sec = (time_t)epoch};
             settimeofday(&tv, nullptr);
         }

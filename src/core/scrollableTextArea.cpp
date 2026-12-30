@@ -79,6 +79,9 @@ void ScrollableTextArea::show(bool force) {
         yield();
     }
     while (!check(SelPress)) {
+#ifndef HAS_3_BUTTONS // there Prev and Esc are the same button
+        if (check(EscPress)) break;
+#endif
         update();
         yield();
     }

@@ -3,6 +3,7 @@
 #include "core/mykeyboard.h"
 #include "core/utils.h"
 #include "rf_alert.h"
+#include "rf_history.h"
 #include "rf_scan.h"
 #include "rf_utils.h"
 #include <globals.h>
@@ -389,6 +390,8 @@ struct Finder {
                 alert.found();
                 shown = found;
                 remember(found.mhz);
+                rf_history_add(found.mhz, found.rssi);
+                rf_history_flush();
             }
             draw();
         }
@@ -402,6 +405,7 @@ void rf_frequency_finder() {
         displayError("only for CC1101 module", true);
         return;
     }
+    rf_history_begin("Finder");
     Finder finder;
     finder.run();
 }

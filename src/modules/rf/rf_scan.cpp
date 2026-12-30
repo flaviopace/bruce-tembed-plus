@@ -11,6 +11,7 @@
 #include "protocols/rf_config.h"   // RF_DBG
 #include "protocols/rf_registry.h" // rf_flipper_protocol_name
 #include "rf_finder.h"
+#include "rf_history.h"
 #include "rf_remotes.h"
 #include "rf_send.h"
 #include "protocols/rf_protocol_engine.h"
@@ -63,6 +64,7 @@ static bool rf_m5_raw_is_plausible(bool hasCrc, int rawBits, int rawTe) {
 
 RFScan::RFScan(float startFreq) : pinnedFreq(startFreq) {
     frequency = startFreq;
+    if (startFreq <= 0) rf_history_begin("Scan"); // otherwise it goes on from Frequency Finder
     if (bruceConfigPins.rfModule == M5_RF_MODULE) ReadRAW = false;
     setup();
     if (!initFailed) loop();
@@ -71,6 +73,7 @@ RFScan::RFScan(float startFreq) : pinnedFreq(startFreq) {
 RFScan::~RFScan() {
     _rx.end();
     deinitRfModule();
+    rf_history_flush();
     rf_set_session_fixed(false);
 }
 
@@ -110,6 +113,8 @@ void RFScan::setup() {
 // `restartScan` to re-init the radio after the menu changed something.
 bool RFScan::handle_list_input() {
     alert.tick();
+    // Not while locked on a frequency: the signal may be arriving.
+    if (frequency <= 0) rf_history_flush();
 #ifdef HAS_3_BUTTONS
     // Prev and Esc share the same physical button on these boards, so a Prev tap
     // also raises EscPress. Drop it, otherwise scrolling up would quit the scan.
@@ -237,6 +242,7 @@ bool RFScan::fast_scan() {
     }
     if (!autoResume) bruceConfigPins.setRfFreq(found.mhz, 1); // change to fixed frequency
     alert.found();
+    rf_history_add(found.mhz, found.rssi);
     frequency = found.mhz;
     lockedAtMs = millis();
     peakFreq = 0;
@@ -324,7 +330,6 @@ bool RFScan::decode_signal(const std::vector<int> &durations) {
         if (!add_capture()) return false;
 
         Serial.println("Decoded signal captured: " + received.protocol);
-        alert.found();
 
         frequency = 0;
         return true;
@@ -378,7 +383,6 @@ bool RFScan::read_raw(const std::vector<int> &durations) {
         if (!add_capture()) return false;
 
         Serial.println("Decoded signal captured: " + received.protocol);
-        alert.found();
 
         frequency = 0;
         return true;
@@ -408,7 +412,6 @@ bool RFScan::read_raw(const std::vector<int> &durations) {
         if (!add_capture()) return false;
 
         Serial.println("Raw signal captured");
-        alert.found();
         frequency = 0;
         return true;
     }
@@ -427,7 +430,6 @@ bool RFScan::read_raw(const std::vector<int> &durations) {
         if (!add_capture()) return false;
 
         Serial.println("Raw data captured");
-        alert.found();
         frequency = 0;
         return true;
     }
@@ -496,6 +498,9 @@ bool RFScan::add_capture() {
 
     selected = captures.size() - 1;
     listDirty = true;
+    alert.found();
+    rf_history_add(cap.freq, 0, cap.code.protocol);
+    rf_history_flush();
 
     if (autoSave) save_signal(selected);
     return true;

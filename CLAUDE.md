@@ -7,7 +7,6 @@ Fork personale di [Bruce](https://github.com/BruceDevices/firmware) (base: relea
 - Dopo ogni modifica: build, installazione sulla scheda, test. **Se i test passano, commit e push senza chiedere.**
 - Non pubblicare una funzione radio finché non è stata provata con un segnale vero.
 - Il repo è **pubblico**: mai inserire codici di telecomandi, file `.sub` personali, password o dati di casa.
-  Nemmeno frequenze, protocolli o TE dei propri cancelli, nomi e luoghi: neanche nei messaggi di commit.
 - Il Jammer resta nel menu RF. La scansione resta su **tutte** le frequenze, con priorità a 433.92 e 868.35 MHz.
 - Versione in `include/fork_version.h`, da aumentare a ogni rilascio.
 
@@ -68,6 +67,10 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - `src/modules/rf/rf_alert.*`: quando Frequency Finder o Scan/copy trovano qualcosa si accendono LED e schermo per 10 s.
   Lo schermo si rispegne solo se prima era spento o attenuato. Colore e luminosità sono quelli dei menu Config: non fissarli
   nel codice. `LED Config > LED On` = `Signals` (predefinito, LED spenti se non c'è un segnale) o `Always`.
+- `src/modules/rf/rf_history.*`: `RF > History`, cosa hanno trovato Frequency Finder e Scan/copy e a che ora. Due soli file,
+  `/BruceRF/history_last.txt` e `history_prev.txt`, al massimo 200 righe l'uno: il più vecchio si cancella solo quando una
+  nuova sessione trova qualcosa. La scheda non ha un orologio a batteria: all'accensione riprende l'ultima ora salvata e
+  l'ora è segnata con `~` finché non si collega al WiFi o la si imposta (`clock_estimated`).
 - `src/modules/rf/record.cpp`: Record RAW cerca sulle stesse frequenze di Scan/copy, le misura e non salva più quella
   trovata come fissa. Usa lo stesso ricevitore (`RfRxSession`). ESC durante la ricerca e `Main Menu` escono davvero.
 - `src/modules/rf/protocols/rf_codec.cpp`: il TE salvato è misurato sui bit, non sulla pausa tra due trame.

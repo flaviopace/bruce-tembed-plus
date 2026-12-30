@@ -5,6 +5,7 @@
 #include "modules/rf/record.h"
 #include "modules/rf/rf_bruteforce.h"
 #include "modules/rf/rf_finder.h"
+#include "modules/rf/rf_history.h"
 #include "modules/rf/rf_jammer.h"
 #include "modules/rf/rf_listen.h"
 #include "modules/rf/rf_remotes.h"
@@ -26,6 +27,7 @@ void RFMenu::optionsMenu() {
         {"Record RAW",       rf_raw_record              }, // Pablo-Ortiz-Lopez
         {"Custom SubGhz",    sendCustomRF               },
 #endif
+        {"History",          rf_history_show            },
         {"Analyze",          [this]() { analyzeMenu(); }},
 #if !defined(LITE_VERSION)
         {"More",             [this]() { moreMenu(); }   },

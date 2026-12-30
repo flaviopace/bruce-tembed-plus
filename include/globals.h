@@ -60,6 +60,7 @@ extern char timeStr[16];
 extern SPIClass sdcardSPI;
 extern SPIClass AUX_SPI;
 extern bool clock_set;
+extern bool clock_estimated; // restored at power on, the time spent off is missing
 extern time_t localTime;
 extern struct tm *timeInfo;
 extern ESP32Time rtc;
