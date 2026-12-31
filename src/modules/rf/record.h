@@ -6,7 +6,8 @@
 #include "save.h"
 #include "structs.h"
 
-void rf_raw_record();
+// startFreq > 0: record there, without searching.
+void rf_raw_record(float startFreq = 0.f);
 int rf_raw_record_options();
 
 #endif

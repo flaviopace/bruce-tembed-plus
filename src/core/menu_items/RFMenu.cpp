@@ -24,7 +24,7 @@ void RFMenu::optionsMenu() {
 #endif
         {"Scan/copy",        [=]() { RFScan(); }        },
 #if !defined(LITE_VERSION)
-        {"Record RAW",       rf_raw_record              }, // Pablo-Ortiz-Lopez
+        {"Record RAW",       []() { rf_raw_record(); }  }, // Pablo-Ortiz-Lopez
         {"Custom SubGhz",    sendCustomRF               },
 #endif
         {"History",          rf_history_show            },

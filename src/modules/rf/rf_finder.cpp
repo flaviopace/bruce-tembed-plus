@@ -3,6 +3,7 @@
 #include "core/mykeyboard.h"
 #include "core/utils.h"
 #include "rf_alert.h"
+#include "record.h"
 #include "rf_history.h"
 #include "rf_scan.h"
 #include "rf_utils.h"
@@ -18,6 +19,11 @@
 #define NEAR_LOSS 4 // dB a carrier may lose in the narrow filter; wideband splatter loses about 10
 #define FINDER_HISTORY 5
 #define FINDER_SAME_MHZ 0.05f // readings closer than this are the same transmitter
+#define HARMONIC_FROM_MHZ 779.f // below this a harmonic would come from under 280 MHz
+#define HARMONIC_CHECKS 3 // for each transmitter: the pause between two frames can hide the real one
+#define HARMONIC_MARGIN 10 // dB below the threshold where the real one is still believed
+#define HARMONIC_LOSS 15 // dB the real one may be weaker: the antenna can hear the harmonic better
+#define HARMONIC_TOLERANCE 0.2f // MHz, between the measured frequency and a half or a third of the reading
 #define FINDER_TOO_CLOSE -35 // dBm, the receiver starts to overload
 #define HUNT_PRIORITY_EVERY 24 // hops between two visits to the priority frequencies, about 0.2 s
 #define HUNT_STEP 0.60f // MHz, slightly less than the RF_HUNT_BW filter
@@ -105,6 +111,19 @@ bool rf_measure_near(const RfReading &heard, RfReading &found) {
 // Most common frequencies for European remotes: visited more often than the others.
 static const float hunt_priority_freqs[] = {433.920f, 868.350f};
 
+// What Frequency Finder read last: the search starts there.
+static float huntStart = 0.f;
+
+void rf_hunt_start_from(float mhz) { huntStart = mhz; }
+
+// Inside the bands of the selected range? The Finder also reads outside of them.
+static bool hunt_covers(float mhz) {
+    const int range = bruceConfigPins.rfScanRange;
+    for (int b = 0; b <= 2; b++)
+        if ((range > 2 || range == b) && mhz >= hunt_bands[b].from && mhz <= hunt_bands[b].to) return true;
+    return false;
+}
+
 void RfHunter::reset() {
     hits = 0;
     recheckLeft = 0;
@@ -152,13 +171,20 @@ float RfHunter::next() {
 
     const int *limits = range_limits[bruceConfigPins.rfScanRange];
     const int count = sizeof(hunt_priority_freqs) / sizeof(hunt_priority_freqs[0]);
+    if (priorityIdx < 0) {
+        priorityIdx = 0;
+        if (hunt_covers(huntStart)) {
+            if (band < 0) Serial.println("Search: starts from " + String(huntStart) + " MHz");
+            return huntStart;
+        }
+    }
     while (priorityIdx < count) {
         const float mhz = hunt_priority_freqs[priorityIdx++];
         if (mhz >= subghz_frequency_list[limits[0]] && mhz <= subghz_frequency_list[limits[1]]) return mhz;
     }
     if (++hopCount >= HUNT_PRIORITY_EVERY) {
         hopCount = 0;
-        priorityIdx = 0;
+        priorityIdx = -1;
     }
     return nextInBand();
 }
@@ -198,6 +224,27 @@ static bool hunt_fundamental(const RfReading &heard, int threshold, RfReading &f
     return false;
 }
 
+// Frequency Finder shows what it hears: this tells whether `heard` may be a harmonic, and of what. There
+// has to be a carrier at a half or at a third of it. A phone or a real 868 MHz remote has none.
+static bool harmonic_of(const RfReading &heard, int threshold, RfReading &real) {
+    if (heard.mhz < HARMONIC_FROM_MHZ) return false;
+    for (int n = 2; n <= 3; n++) {
+        RfReading base;
+        base.mhz = heard.mhz / n;
+        if (base.mhz < 280.f) continue;
+        rf_hop(base.mhz, RF_HUNT_BW);
+        base.rssi = rf_level(20); // longer than the pause between two frames
+        Serial.printf("Harmonic check: %.2f %d dBm, 1/%d %.2f %d dBm\n", heard.mhz, heard.rssi, n, base.mhz, base.rssi);
+        if (base.rssi <= threshold - HARMONIC_MARGIN || base.rssi <= heard.rssi - HARMONIC_LOSS) continue;
+        RfReading exact;
+        if (rf_measure_near(base, exact) && fabsf(exact.mhz - base.mhz) < HARMONIC_TOLERANCE) {
+            real = exact;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool RfHunter::step(int threshold, RfReading &found) {
     last.mhz = next();
     rf_hop(last.mhz, RF_HUNT_BW);
@@ -222,7 +269,7 @@ bool RfHunter::step(int threshold, RfReading &found) {
     if (hunt_fundamental(rough, threshold, found) || rf_measure_near(rough, found)) return true;
     const RfReading strongest = hunt_survey(rough);
     if (strongest.mhz != rough.mhz && rf_measure_near(strongest, found)) return true;
-    priorityIdx = 0; // the strong transmitter is often on one of these
+    priorityIdx = -1; // the strong transmitter is often on one of these
     return false;
 }
 
@@ -243,6 +290,9 @@ struct Finder {
     bool live = false;
     int search = SEARCH_FAST;
     float history[FINDER_HISTORY] = {0};
+    bool suspect[FINDER_HISTORY] = {false}; // may be harmonics
+    RfReading real;         // the likely transmitter, when `shown` may be its harmonic
+    int harmonicChecks = 0; // done on the current transmitter
     bool full = true;
     RfAlert alert;
     String lastInfo, lastPast;
@@ -285,10 +335,15 @@ struct Finder {
     void remember(float mhz) {
         if (history[0] > 0 && fabsf(history[0] - mhz) < FINDER_SAME_MHZ) {
             history[0] = mhz;
+            suspect[0] = real.mhz > 0;
             return;
         }
-        for (int i = FINDER_HISTORY - 1; i > 0; i--) history[i] = history[i - 1];
+        for (int i = FINDER_HISTORY - 1; i > 0; i--) {
+            history[i] = history[i - 1];
+            suspect[i] = suspect[i - 1];
+        }
         history[0] = mhz;
+        suspect[0] = real.mhz > 0;
         Serial.println("Finder: " + String(mhz, 3) + " MHz");
     }
 
@@ -315,7 +370,9 @@ struct Finder {
         // Bright while the transmitter is on the air, dimmed when it is the last reading.
         tft.setTextSize(4);
         tft.setTextColor(live ? fg : dim, bg);
-        tft.drawCentreString(shown.mhz > 0 ? String(shown.mhz, 2) : String("---.--"), tftWidth / 2, bigY, 1);
+        // Same length with and without the mark, so that nothing is left on the screen.
+        const String big = shown.mhz > 0 ? String(shown.mhz, 2) : String("---.--");
+        tft.drawCentreString(" " + big + (real.mhz > 0 ? "*" : " "), tftWidth / 2, bigY, 1);
 
         int width = live ? map(constrain(shown.rssi, FINDER_RSSI_MIN, FINDER_RSSI_MAX), FINDER_RSSI_MIN,
                                FINDER_RSSI_MAX, 0, barW)
@@ -326,14 +383,15 @@ struct Finder {
         tft.drawFastVLine(barX + mark, barY, barH, dim);
 
         String info = "Hold the remote pressed, about 1 m away";
-        if (live && shown.rssi > FINDER_TOO_CLOSE) info = "Signal " + String(shown.rssi) + " dBm - too close, step back";
+        if (real.mhz > 0) info = "* harmonic? It may really be " + String(real.mhz, 2) + " MHz";
+        else if (live && shown.rssi > FINDER_TOO_CLOSE) info = "Signal " + String(shown.rssi) + " dBm - too close, step back";
         else if (live) info = "Signal " + String(shown.rssi) + " dBm";
         else if (strongest.mhz > 0)
             info = "Weak / noise " + String(strongest.mhz) + " MHz " + String(strongest.rssi) + " dBm (min " +
                    String(threshold) + ")";
         String past = "";
         for (int i = 0; i < FINDER_HISTORY && history[i] > 0; i++)
-            past += (i ? "  " : "Last: ") + String(history[i], 2);
+            past += (i ? "  " : "Last: ") + String(history[i], 2) + (suspect[i] ? "*" : "");
         drawCentred(info, barY + barH + 8, lastInfo);
         drawCentred(past, barY + barH + 22, lastPast);
     }
@@ -347,12 +405,35 @@ struct Finder {
         tft.drawCentreString(text, tftWidth / 2, y, 1);
     }
 
+    static void capture(float mhz) {
+        bool scan = false, record = false;
+        options = {
+            {"Scan/copy",  [&]() { scan = true; }  },
+            {"Record RAW", [&]() { record = true; }},
+            {"Back",       []() {}                 },
+        };
+        const String title = "Capture on " + String(mhz, 2);
+        loopOptions(options, MENU_TYPE_REGULAR, title.c_str(), 0, false, false, 0, true, true);
+        if (homeRequested()) return;
+        if (scan) RFScan tool(mhz);
+        if (record) {
+            rf_raw_record(mhz);
+            rf_set_session_fixed(false);
+        }
+    }
+
     // Returns false when the finder has to close.
     bool menu() {
-        bool capture = false;
+        float captureOn = 0.f;
         alert.stop();
         options = {};
-        if (shown.mhz > 0) options.push_back({"Capture on " + String(shown.mhz, 2), [&]() { capture = true; }});
+        // The likely real frequency first, when the reading may be a harmonic.
+        for (const RfReading *reading : {&real, &shown}) {
+            const float mhz = reading->mhz;
+            if (mhz <= 0) continue;
+            const String label = String(mhz, 2) + (reading == &real ? " (real?)" : "");
+            options.push_back({"Capture on " + label, [&captureOn, mhz]() { captureOn = mhz; }});
+        }
         options.push_back({"Threshold = " + String(threshold), [this]() {
                                threshold = threshold <= -85 ? -55 : threshold - 10;
                            }});
@@ -360,13 +441,14 @@ struct Finder {
                                search = (search + 1) % SEARCH_COUNT;
                            }});
         options.push_back({"Clear", [this]() {
-                               shown = RfReading();
+                               shown = real = RfReading();
+                               rf_hunt_start_from(0);
                                for (float &mhz : history) mhz = 0.f;
                            }});
         options.push_back({"Close Menu", []() {}});
         loopOptions(options, MENU_TYPE_REGULAR, "Finder", 0, false, false, 0, true, true);
         if (homeRequested()) return false;
-        if (capture) RFScan scan(shown.mhz);
+        if (captureOn > 0) capture(captureOn);
         full = true;
         return !homeRequested();
     }
@@ -399,12 +481,25 @@ struct Finder {
             }
             if (interrupted()) continue;
 
+            const bool sameSignal = live && fabsf(found.mhz - shown.mhz) < FINDER_FINE_SPAN;
             live = found.rssi > threshold;
             if (live) {
                 alert.found();
                 shown = found;
+                if (!sameSignal) {
+                    real = RfReading();
+                    harmonicChecks = 0;
+                }
+                if (real.mhz <= 0 && harmonicChecks < HARMONIC_CHECKS) {
+                    harmonicChecks++;
+                    if (harmonic_of(found, threshold, real))
+                        Serial.println("Finder: " + String(found.mhz) + " may be a harmonic of " + String(real.mhz));
+                }
+                rf_hunt_start_from(real.mhz > 0 ? real.mhz : shown.mhz);
                 remember(found.mhz);
-                rf_history_add(found.mhz, found.rssi);
+                rf_history_add(
+                    found.mhz, found.rssi, real.mhz > 0 ? "* maybe " + String(real.mhz, 2) + " MHz" : String()
+                );
                 rf_history_flush();
             }
             draw();

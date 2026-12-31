@@ -61,7 +61,10 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   fissi). `Edit` rinomina ed elimina. Per i rolling code chiede conferma.
 - `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`. `Search` = `Fast` (predefinito: 280-348, 387-464
   e 863-870 MHz senza buchi), `All MHz` (anche il resto di 779-928, cellulari compresi) o `Common` (solo le predefinite).
-  Un giro misurato: 0,8 s, 1,5 s e 0,2 s.
+  Un giro misurato: 0,8 s, 1,5 s e 0,2 s. Un `*` accanto alla lettura = possibile armonica: a metà o a un terzo c'è una
+  portante (`harmonic_of()`), mostrata sotto e nello storico. Scan/copy invece passa da solo alla fondamentale.
+  L'ultima lettura è il punto di partenza di Scan/copy e Record RAW (`rf_hunt_start_from()`), che poi cercano anche altrove.
+  Da `Capture on ...`, nel menu di Frequency Finder, si aprono invece fissi su quella.
   `RfHunter` è la ricerca di un trasmettitore usata sia da Scan/copy sia da Record RAW: le frequenze si cambiano lì.
 - `src/modules/rf/rf_scan.*`: stato leggibile, ripresa automatica, scheda del segnale (FIXED/ROLLING), nome al
   salvataggio, conferma prima di Replay. La scansione copre anche gli spazi tra le frequenze predefinite:

@@ -191,7 +191,7 @@ static float rf_freq_scan() {
     return 0;
 }
 
-void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu) {
+void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu, float startFreq) {
     RawRecordingStatus status;
 
     bool fakeRssiPresent = false;
@@ -201,7 +201,7 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu) {
     tft.fillScreen(bruceConfig.bgColor);
     drawMainBorder();
 
-    if (rssiFeature) rf_range_selection(bruceConfigPins.rfFreq);
+    if (rssiFeature && startFreq <= 0) rf_range_selection(bruceConfigPins.rfFreq);
     if (homeRequested()) {
         returnToMenu = true;
         return;
@@ -211,8 +211,8 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu) {
     drawMainBorder();
     rf_raw_record_draw(status);
 
-    status.frequency = bruceConfigPins.rfFreq;
-    if (rssiFeature && !bruceConfigPins.rfFxdFreq) {
+    status.frequency = startFreq > 0 ? startFreq : bruceConfigPins.rfFreq;
+    if (rssiFeature && !bruceConfigPins.rfFxdFreq && startFreq <= 0) {
         rf_set_session_fixed(false); // hopping profile
         if (!initRfModule("rx", 433.92)) {
             returnToMenu = true;
@@ -315,7 +315,7 @@ int rf_raw_record_options(bool saved) {
     return option;
 }
 
-void rf_raw_record() {
+void rf_raw_record(float startFreq) {
     bool replaying = false;
     bool returnToMenu = false;
     bool saved = false;
@@ -334,7 +334,7 @@ void rf_raw_record() {
             recorded.codeLengths.clear();
             recorded.gaps.clear();
             recorded.frequency = 0;
-            rf_raw_record_create(recorded, returnToMenu);
+            rf_raw_record_create(recorded, returnToMenu, startFreq);
         }
 
         if (returnToMenu || check(EscPress)) break;

@@ -40,7 +40,7 @@ public:
 private:
     RfReading heard[TRIES];
     int hopCount = 0; // hops since the last visit to the priority frequencies
-    int priorityIdx = 0;
+    int priorityIdx = -1; // -1 = the last reading of Frequency Finder
     int band = -1;
     float bandMhz = 0.f; // next step inside the band
     int listIdx = 0;     // next predefined frequency of the band
@@ -53,6 +53,9 @@ private:
     float nextInBand();
     void enterBand(int newBand);
 };
+
+// Next searches of RfHunter visit this frequency first, and often. 0 = none. Not kept after a restart.
+void rf_hunt_start_from(float mhz);
 
 // Measures the frequency of a nearby transmitter: coarse sweep, then fine steps.
 void rf_frequency_finder();
