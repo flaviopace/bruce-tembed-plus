@@ -1,4 +1,6 @@
 #include "save.h"
+#include "core/wifi/telegram.h"
+#include "rf_history.h"
 bool rf_raw_save(RawRecording recorded) {
     FS *fs = nullptr;
     if (!getFsStorage(fs) || fs == nullptr) {
@@ -70,6 +72,10 @@ bool rf_raw_save(RawRecording recorded) {
     }
 
     file.close();
+    telegramNotify(
+        String("Saved: ") + (filename + strlen("/BruceRF/")) + "\n" + String(recorded.frequency, 2) + " MHz, RAW\n" +
+        rf_history_time()
+    );
     displaySuccess(filename, true);
     return true;
 }

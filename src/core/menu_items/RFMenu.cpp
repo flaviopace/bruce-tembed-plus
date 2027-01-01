@@ -2,6 +2,7 @@
 #include "core/display.h"
 #include "core/settings.h"
 #include "core/utils.h"
+#include "core/wifi/telegram.h"
 #include "modules/rf/record.h"
 #include "modules/rf/rf_bruteforce.h"
 #include "modules/rf/rf_finder.h"
@@ -80,6 +81,12 @@ void RFMenu::configMenu() {
         {"RF RX Pin", lambdaHelper(gsetRfRxPin, true)},
         {"RF Module", setRFModuleMenu},
         {"RF Frequency", setRFFreqMenu},
+        {String("Telegram: ") + (bruceConfig.telegram ? "ON" : "OFF"), [this]() {
+             if (telegramConfigured()) bruceConfig.setTelegram(!bruceConfig.telegram);
+             else displayError("Set it up from the PC", true);
+             configMenu();
+         }},
+        {"Telegram test", telegramTest},
         {"Back", [this]() { optionsMenu(); }},
     };
 

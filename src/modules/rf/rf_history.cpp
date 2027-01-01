@@ -2,6 +2,7 @@
 #include "core/display.h"
 #include "core/scrollableTextArea.h"
 #include "core/utils.h"
+#include "core/wifi/telegram.h"
 #include <LittleFS.h>
 #include <globals.h>
 
@@ -30,11 +31,11 @@ static struct {
     bool pending = false;
     float mhz = 0.f;
     int rssi = 0;
-    String when, protocol;
+    String when, protocol, details;
 } entry;
 
 // "~" when the clock was only restored at power on: the time spent off is missing.
-static String history_time() {
+String rf_history_time() {
     if (!clock_set) {
         const unsigned long s = millis() / 1000;
         char text[24];
@@ -56,7 +57,7 @@ void rf_history_begin(const char *tool) {
     for (HeardSignal &signal : heard) signal = HeardSignal();
 }
 
-void rf_history_add(float mhz, int rssi, const String &protocol) {
+void rf_history_add(float mhz, int rssi, const String &protocol, const String &details) {
     HeardSignal *known = nullptr;
     HeardSignal *oldest = heard; // or a free one
     for (HeardSignal &signal : heard) {
@@ -86,13 +87,15 @@ void rf_history_add(float mhz, int rssi, const String &protocol) {
     // Decoded after it was heard: completes the line, or adds one if that was already written.
     if (!isNew && entry.pending && entry.mhz == known->mhz) {
         entry.protocol = protocol;
+        entry.details = details;
         return;
     }
     rf_history_flush();
     entry.mhz = known->mhz;
     entry.rssi = known->rssi;
-    entry.when = history_time();
+    entry.when = rf_history_time();
     entry.protocol = protocol;
+    entry.details = details;
     entry.pending = true;
 }
 
@@ -121,6 +124,14 @@ void rf_history_flush() {
     if (++historyLines == HISTORY_MAX_LINES) file.println("(full)");
     file.close();
     Serial.println("History: " + line);
+
+    // The same signal is one line, so it is also one message.
+    String message = String(strcmp(historyTool, "Scan") == 0 ? "Scan/copy" : "Frequency Finder") + ": " +
+                     String(entry.mhz, 2) + " MHz";
+    if (entry.rssi != 0) message += "\n" + telegramSignal(entry.rssi);
+    if (!entry.details.isEmpty()) message += "\n" + entry.details;
+    else if (!entry.protocol.isEmpty()) message += "\n" + entry.protocol;
+    telegramNotify(message + "\n" + entry.when);
 }
 
 static void history_section(ScrollableTextArea &area, const char *title, const char *path) {

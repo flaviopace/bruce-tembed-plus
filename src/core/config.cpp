@@ -67,6 +67,9 @@ JsonDocument BruceConfig::toJson() const {
     setting["startupApp"] = startupApp;
     setting["startupAppJSInterpreterFile"] = startupAppJSInterpreterFile;
     setting["wigleBasicToken"] = wigleBasicToken;
+    setting["telegram"] = telegram;
+    setting["telegramToken"] = telegramToken;
+    setting["telegramChat"] = telegramChat;
     setting["wdgwarsApiKey"] = wdgwarsApiKey;
     setting["devMode"] = devMode;
     setting["colorInverted"] = colorInverted;
@@ -242,6 +245,9 @@ void BruceConfig::fromFile(bool checkFS) {
         log_e("Fail");
     }
     // Missing in the files written by older versions: the default is fine, no need to save again.
+    if (!setting["telegram"].isNull()) telegram = setting["telegram"].as<bool>();
+    if (!setting["telegramToken"].isNull()) telegramToken = setting["telegramToken"].as<String>();
+    if (!setting["telegramChat"].isNull()) telegramChat = setting["telegramChat"].as<String>();
     if (!setting["wifiAuto"].isNull()) wifiAuto = setting["wifiAuto"].as<bool>();
     if (!setting["ledMode"].isNull()) ledMode = constrain(setting["ledMode"].as<int>(), 0, 2);
     if (!setting["ledEffect"].isNull()) {
@@ -583,6 +589,21 @@ void BruceConfig::setWifiAtStartup(int value) {
 
 void BruceConfig::setWifiAuto(bool value) {
     wifiAuto = value;
+    saveFile();
+}
+
+void BruceConfig::setTelegram(bool value) {
+    telegram = value;
+    saveFile();
+}
+
+void BruceConfig::setTelegramToken(const String &value) {
+    telegramToken = value;
+    saveFile();
+}
+
+void BruceConfig::setTelegramChat(const String &value) {
+    telegramChat = value;
     saveFile();
 }
 

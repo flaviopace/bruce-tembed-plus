@@ -14,6 +14,9 @@ uint32_t settingsCallback(cmd *c) {
 
     JsonDocument jsonDoc = bruceConfig.toJson();
     JsonObject setting = jsonDoc.as<JsonObject>();
+    // Only printed from here: without the keys.
+    for (JsonPair net : setting["wifi"].as<JsonObject>()) net.value().set("***");
+    if (!bruceConfig.telegramToken.isEmpty()) setting["telegramToken"] = "***";
 
     if (setting_name.length() == 0 && setting_value.length() == 0) {
         // no args, just prints current config
@@ -67,6 +70,9 @@ uint32_t settingsCallback(cmd *c) {
     if (setting_name == "tmz") bruceConfig.setTmz(setting_value.toFloat());
     if (setting_name == "soundEnabled") bruceConfig.setSoundEnabled(setting_value.toInt());
     if (setting_name == "wifiAtStartup") bruceConfig.setWifiAtStartup(setting_value.toInt());
+    if (setting_name == "telegram") bruceConfig.setTelegram(setting_value.toInt());
+    if (setting_name == "telegramToken") bruceConfig.setTelegramToken(setting_value == "none" ? "" : setting_value);
+    if (setting_name == "telegramChat") bruceConfig.setTelegramChat(setting_value == "none" ? "" : setting_value);
     if (setting_name == "wifiAuto") {
         bruceConfig.setWifiAuto(setting_value.toInt());
         if (bruceConfig.wifiAuto) wifiAutoResume();

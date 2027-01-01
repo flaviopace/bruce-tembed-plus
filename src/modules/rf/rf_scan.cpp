@@ -11,6 +11,7 @@
 #include "protocols/rf_config.h"   // RF_DBG
 #include "protocols/rf_registry.h" // rf_flipper_protocol_name
 #include "rf_finder.h"
+#include "core/wifi/telegram.h"
 #include "rf_history.h"
 #include "rf_remotes.h"
 #include "rf_send.h"
@@ -61,6 +62,8 @@ static void rf_wait_any_key() {
 static bool rf_m5_raw_is_plausible(bool hasCrc, int rawBits, int rawTe) {
     return hasCrc && rawBits >= RF_M5_RAW_MIN_BITS && rawTe >= RF_M5_RAW_MIN_TE_US;
 }
+
+static String rf_code_details(const RfCodes &code);
 
 RFScan::RFScan(float startFreq) : pinnedFreq(startFreq) {
     frequency = startFreq;
@@ -499,7 +502,7 @@ bool RFScan::add_capture() {
     selected = captures.size() - 1;
     listDirty = true;
     alert.found();
-    rf_history_add(cap.freq, 0, cap.code.protocol);
+    rf_history_add(cap.freq, 0, cap.code.protocol, rf_code_details(cap.code));
     rf_history_flush();
 
     if (autoSave) save_signal(selected);
@@ -862,6 +865,19 @@ static RfCodeKind rf_code_kind(const RfCodes &code) {
     for (const char *name : fixed)
         if (code.protocol.startsWith(name)) return RfCodeKind::Fixed;
     return RfCodeKind::Unknown;
+}
+
+// What was heard, for the message on the phone: the kind of remote, never its code.
+static String rf_code_details(const RfCodes &code) {
+    String text = code.fix != 0 ? "KeeLoq " + code.mf_name : code.protocol;
+    if (code.Bit > 0 && code.protocol != "RAW") text += ", " + String(code.Bit) + " bit";
+    if (code.preset.indexOf("Ook") >= 0) text += ", AM";
+    else if (code.preset.indexOf("FSK") >= 0) text += ", FM";
+    switch (rf_code_kind(code)) {
+        case RfCodeKind::Fixed: return text + "\nFixed code: replay should work";
+        case RfCodeKind::Rolling: return text + "\nRolling code: replay usually fails";
+        default: return text + "\nUnknown type of code";
+    }
 }
 
 bool rf_is_rolling_code(const RfCodes &code) { return rf_code_kind(code) == RfCodeKind::Rolling; }
@@ -1243,6 +1259,10 @@ bool rfSaveSignal(
 
     if (file) {
         file.println(subfile_out);
+        telegramNotify(
+            String("Saved: ") + file.name() + "\n" + String(frequency, 2) + " MHz, " +
+            (raw ? String("RAW") : codes.protocol) + "\n" + rf_history_time()
+        );
         if (!autoSave) displaySuccess(file.path());
     } else {
         displayError("Error saving file", true);

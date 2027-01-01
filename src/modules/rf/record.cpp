@@ -1,8 +1,10 @@
 #include "record.h"
 #include "core/utils.h"
+#include "core/wifi/telegram.h"
 #include "protocols/rf_config.h"
 #include "protocols/rf_decoder.h"
 #include "rf_finder.h"
+#include "rf_history.h"
 #include "rf_utils.h"
 #include <ELECHOUSE_CC1101_SRC_DRV.h>
 float phase = 0.0;
@@ -256,6 +258,7 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu, float star
         return;
     }
     Serial.println("RAW recorder initialized");
+    int peakRssi = -128; // of the remote, for the message on the phone
 
     while (!status.recordingFinished) {
         previousMillis = millis();
@@ -265,6 +268,7 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu, float star
             rf_raw_record_start(status);
 
         rf_raw_record_update_status(status, fakeRssiPresent, rssiFeature);
+        if (rssiFeature) peakRssi = max(peakRssi, ELECHOUSE_cc1101.getRssi());
 
         // Stop recording after 20 seconds
         if (status.recordingStarted && millis() - status.firstSignalTime >= 20000)
@@ -291,6 +295,11 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu, float star
     Serial.println("Recording stopped: " + String(recorded.codes.size()) + " captures");
     rx.end();
     deinitRfModule();
+    if (!recorded.codes.empty())
+        telegramNotify(
+            "Record RAW: " + String(recorded.frequency, 2) + " MHz\n" + (rssiFeature ? telegramSignal(peakRssi) + "\n" : "") +
+            String(recorded.codes.size()) + " captures, not saved yet\n" + rf_history_time()
+        );
     if (recorded.codes.empty() && !returnToMenu) {
         displayError("Nothing recorded", true);
         returnToMenu = true;

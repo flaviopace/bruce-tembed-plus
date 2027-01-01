@@ -1,4 +1,6 @@
 #include "core/wifi/wifi_common.h"
+#include "core/wifi/telegram.h"
+#include "modules/rf/rf_history.h"
 #include "core/display.h"
 #include "core/mykeyboard.h"
 #include "core/powerSave.h"
@@ -421,7 +423,15 @@ void updateTimezoneTask(void *pvParameters) {
     vTaskDelay(5000 / portTICK_PERIOD_MS);
 
     // Only update timezone if WiFi is still connected
-    if (WiFi.isConnected() && wifiConnected) { updateClockTimezone(); }
+    if (WiFi.isConnected() && wifiConnected) {
+        updateClockTimezone();
+        // Without the name of the network: it stays on the board.
+        const int rssi = WiFi.RSSI();
+        const char *quality = rssi >= -60 ? "excellent" : rssi >= -70 ? "good" : rssi >= -80 ? "fair" : "weak";
+        telegramNotify(
+            String("Connected to WiFi\nSignal ") + quality + " (" + String(rssi) + " dBm)\n" + rf_history_time()
+        );
+    }
 
     // Clear the task handle before deleting
     timezoneTaskHandle = NULL;

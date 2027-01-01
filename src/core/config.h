@@ -96,6 +96,9 @@ public:
     String startupApp = "";
     String startupAppJSInterpreterFile = "";
     String wigleBasicToken = "";
+    bool telegram = false; // messages when a radio tool finds something, see telegram.h
+    String telegramToken = "";
+    String telegramChat = "";
     String wdgwarsApiKey = "your 64-char hex key from wdgwars.pl/profile";
     int devMode = 0;
 
@@ -153,6 +156,9 @@ public:
     void validateSoundVolumeValue();
     void setWifiAtStartup(int value);
     void setWifiAuto(bool value);
+    void setTelegram(bool value);
+    void setTelegramToken(const String &value);
+    void setTelegramChat(const String &value);
     void validateWifiAtStartupValue();
 
 #ifdef HAS_RGB_LED
