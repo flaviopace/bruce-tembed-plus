@@ -10,17 +10,26 @@
 #define HISTORY_PREV HISTORY_DIR "/history_prev.txt"
 #define HISTORY_MAX_LINES 200 // for each session, about 10 KB
 #define HISTORY_SAME_MHZ 0.05f
-#define HISTORY_BREAK_MS 10000 // heard again after this long: a new line
+#define HISTORY_BREAK_MS 600000 // silent for this long (10 min), then heard again: a new line
+#define HISTORY_SIGNALS 16      // remembered at the same time, so that alternating ones do not repeat
 
 static const char *historyTool = "";
 static bool historyNew = true; // nothing written yet in this session
 static int historyLines = 0;
 
+// The signals of this session. A fixed transmitter is always on the air: it must not fill the file.
+struct HeardSignal {
+    float mhz = 0.f;
+    int rssi = 0;
+    unsigned long heardAt = 0;
+    String notes; // what its lines already say, as "|CAME|RAW|"
+};
+static HeardSignal heard[HISTORY_SIGNALS];
+
 static struct {
     bool pending = false;
     float mhz = 0.f;
     int rssi = 0;
-    unsigned long heardAt = 0;
     String when, protocol;
 } entry;
 
@@ -44,26 +53,44 @@ void rf_history_begin(const char *tool) {
     historyTool = tool;
     historyNew = true;
     historyLines = 0;
-    entry.mhz = 0.f;
+    for (HeardSignal &signal : heard) signal = HeardSignal();
 }
 
 void rf_history_add(float mhz, int rssi, const String &protocol) {
-    const bool same = entry.mhz > 0 && fabsf(entry.mhz - mhz) < HISTORY_SAME_MHZ &&
-                      millis() - entry.heardAt < HISTORY_BREAK_MS;
-    if (same) {
-        entry.heardAt = millis();
-        // Decoded after it was heard: completes the line, or adds one if that was already written.
-        if (protocol.isEmpty() || protocol == entry.protocol) return;
+    HeardSignal *known = nullptr;
+    HeardSignal *oldest = heard; // or a free one
+    for (HeardSignal &signal : heard) {
+        if (signal.mhz > 0 && fabsf(signal.mhz - mhz) < HISTORY_SAME_MHZ &&
+            millis() - signal.heardAt < HISTORY_BREAK_MS) {
+            known = &signal;
+            break;
+        }
+        if (oldest->mhz > 0 && (signal.mhz <= 0 || signal.heardAt < oldest->heardAt)) oldest = &signal;
+    }
+    const bool isNew = known == nullptr;
+    if (isNew) {
+        known = oldest;
+        *known = HeardSignal();
+        known->mhz = mhz;
+        known->notes = "|";
+    }
+    known->heardAt = millis();
+    if (rssi != 0) known->rssi = rssi;
+
+    // The likely real frequency of a harmonic ("* maybe ...") changes a little each time: noted once.
+    const String note = (protocol.startsWith("*") ? String("*") : protocol) + "|";
+    const bool isNoted = protocol.isEmpty() || known->notes.indexOf("|" + note) >= 0;
+    if (!isNew && isNoted) return;
+    if (!isNoted) known->notes += note;
+
+    // Decoded after it was heard: completes the line, or adds one if that was already written.
+    if (!isNew && entry.pending && entry.mhz == known->mhz) {
         entry.protocol = protocol;
-        if (entry.pending) return;
-        entry.when = history_time();
-        entry.pending = true;
         return;
     }
     rf_history_flush();
-    entry.mhz = mhz;
-    entry.rssi = rssi;
-    entry.heardAt = millis();
+    entry.mhz = known->mhz;
+    entry.rssi = known->rssi;
     entry.when = history_time();
     entry.protocol = protocol;
     entry.pending = true;

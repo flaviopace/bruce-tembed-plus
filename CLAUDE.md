@@ -75,8 +75,9 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   o `Off`.
 - `src/modules/rf/rf_history.*`: `RF > History`, cosa hanno trovato Frequency Finder e Scan/copy e a che ora. Due soli file,
   `/BruceRF/history_last.txt` e `history_prev.txt`, al massimo 200 righe l'uno: il più vecchio si cancella solo quando una
-  nuova sessione trova qualcosa. La scheda non ha un orologio a batteria: all'accensione riprende l'ultima ora salvata e
-  l'ora è segnata con `~` finché non si collega al WiFi o la si imposta (`clock_estimated`).
+  nuova sessione trova qualcosa. Un segnale che si ripete è una riga sola finché non tace per 10 minuti
+  (`HISTORY_BREAK_MS`), anche se se ne alternano altri. La scheda non ha un orologio a batteria: all'accensione riprende
+  l'ultima ora salvata e l'ora è segnata con `~` finché non si collega al WiFi o la si imposta (`clock_estimated`).
 - `src/modules/rf/record.cpp`: Record RAW cerca sulle stesse frequenze di Scan/copy, le misura e non salva più quella
   trovata come fissa. Usa lo stesso ricevitore (`RfRxSession`). ESC durante la ricerca e `Main Menu` escono davvero.
 - `src/modules/rf/protocols/rf_codec.cpp`: il TE salvato è misurato sui bit, non sulla pausa tra due trame.

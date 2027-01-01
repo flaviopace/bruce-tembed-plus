@@ -8,7 +8,8 @@
 
 // A tool was opened: its first signal starts a new file.
 void rf_history_begin(const char *tool);
-// Notes a signal in memory. The same frequency heard without a break is one line. `rssi` 0 = unknown.
+// Notes a signal in memory. The same frequency is one line until it stays silent for 10 minutes, even when
+// other signals are heard in between. `rssi` 0 = unknown.
 void rf_history_add(float mhz, int rssi, const String &protocol = "");
 // Writes what was noted. Separate, because writing the flash while a signal is arriving could lose it.
 void rf_history_flush();
