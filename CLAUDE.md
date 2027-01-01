@@ -63,6 +63,8 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   e 863-870 MHz senza buchi), `All MHz` (anche il resto di 779-928, cellulari compresi) o `Common` (solo le predefinite).
   Un giro misurato: 0,8 s, 1,5 s e 0,2 s. `Fast` salta 390,4-395 MHz (`is_antenna_band()`): lì si sentono solo le antenne
   fisse dei servizi di emergenza (TETRA), che bloccherebbero la ricerca. 390,00 resta, per i telecomandi americani.
+  Un segnale acceso da più di 8 s non è un telecomando: viene messo da parte (`FixedSignals`) finché non tace, così anche
+  `All MHz` continua a cercare vicino a un'antenna.
   Un `*` accanto alla lettura = possibile armonica: a metà o a un terzo c'è una portante (`harmonic_of()`), mostrata sotto
   e nello storico. Scan/copy invece passa da solo alla fondamentale.
   L'ultima lettura è il punto di partenza di Scan/copy e Record RAW (`rf_hunt_start_from()`), che poi cercano anche altrove;

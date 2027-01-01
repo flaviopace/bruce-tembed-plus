@@ -24,6 +24,10 @@
 #define HARMONIC_MARGIN 10 // dB below the threshold where the real one is still believed
 #define HARMONIC_LOSS 15 // dB the real one may be weaker: the antenna can hear the harmonic better
 #define HARMONIC_TOLERANCE 0.2f // MHz, between the measured frequency and a half or a third of the reading
+#define FIXED_AFTER_MS 8000 // on the air for this long: not a remote
+#define FIXED_PAUSE_MS 2000 // longer than a sweep of all the bands: the same transmitter was just lost for a moment
+#define FIXED_SPAN 1.0f     // MHz on each side where the wide filter still hears it
+#define FIXED_MAX 8
 #define FINDER_TOO_CLOSE -35 // dBm, the receiver starts to overload
 #define HUNT_PRIORITY_EVERY 24 // hops between two visits to the priority frequencies, about 0.2 s
 #define HUNT_STEP 0.60f // MHz, slightly less than the RF_HUNT_BW filter
@@ -291,8 +295,71 @@ enum FinderSearch {
 };
 const char *const finderSearchNames[SEARCH_COUNT] = {"Fast", "All MHz", "Common"};
 
+// Transmitters that never stop, such as the antennas of a radio network: the Finder would follow them and
+// never look for a remote. They are set aside until they go silent.
+class FixedSignals {
+public:
+    float latest = 0.f; // the last one set aside, to show it
+
+    // For every reading above the threshold. True when its transmitter has just been set aside.
+    bool heard(float mhz) {
+        const unsigned long now = millis();
+        const bool same = nowMhz > 0 && fabsf(mhz - nowMhz) < FIXED_SPAN && now - heardAt < FIXED_PAUSE_MS;
+        heardAt = now;
+        if (!same) {
+            nowMhz = mhz;
+            since = now;
+        }
+        if (now - since < FIXED_AFTER_MS) return false;
+        nowMhz = 0.f;
+        latest = mhz;
+        Entry *place = list;
+        for (Entry &entry : list)
+            if (entry.mhz <= 0) place = &entry;
+        *place = Entry();
+        place->mhz = mhz;
+        return true;
+    }
+
+    // For every step of a sweep: true when it only hears one of them.
+    bool covers(float mhz, int rssi, int threshold) {
+        bool covered = false;
+        for (Entry &entry : list) {
+            if (entry.mhz <= 0 || fabsf(entry.mhz - mhz) >= FIXED_SPAN) continue;
+            covered = true;
+            // A little below the threshold too, or a level that swings around it would come back every time.
+            if (rssi > max(threshold - 10, -76)) entry.onAir = true;
+        }
+        return covered;
+    }
+
+    // At the end of a whole sweep: a remote held for long was released, it can be found again.
+    void swept() {
+        for (Entry &entry : list) {
+            if (entry.mhz <= 0) continue;
+            if (entry.onAir) entry.silentSweeps = 0;
+            else if (++entry.silentSweeps >= 2) {
+                if (entry.mhz == latest) latest = 0.f;
+                entry = Entry();
+            }
+            entry.onAir = false;
+        }
+    }
+
+private:
+    struct Entry {
+        float mhz = 0.f;
+        bool onAir = false;
+        int silentSweeps = 0;
+    };
+    Entry list[FIXED_MAX];
+    float nowMhz = 0.f; // where the current transmitter was heard first
+    unsigned long since = 0, heardAt = 0;
+};
+
 struct Finder {
     int threshold = -65;
+    FixedSignals fixed;
     RfReading shown;
     RfReading strongest; // of the last sweep, also below the threshold
     bool live = false;
@@ -313,8 +380,10 @@ struct Finder {
             alert.tick();
             rf_hop(subghz_frequency_list[i], i == range_limits[3][0] ? RF_HUNT_BW : 0);
             int rssi = rf_level(2);
+            if (fixed.covers(subghz_frequency_list[i], rssi, threshold)) continue;
             if (rssi > best.rssi) best = {subghz_frequency_list[i], rssi};
         }
+        if (!interrupted()) fixed.swept();
         return best;
     }
 
@@ -334,10 +403,12 @@ struct Finder {
                 rf_hop(mhz, filterSet ? 0 : RF_HUNT_BW);
                 filterSet = true;
                 int rssi = rf_level(2);
+                if (fixed.covers(mhz, rssi, threshold)) continue;
                 if (rssi > best.rssi) best = {mhz, rssi};
                 if (best.rssi > threshold && ++tail > FINDER_WIDE_TAIL) return best;
             }
         }
+        if (!interrupted()) fixed.swept();
         return best;
     }
 
@@ -395,6 +466,7 @@ struct Finder {
         if (real.mhz > 0) info = "* harmonic? It may really be " + String(real.mhz, 2) + " MHz";
         else if (live && shown.rssi > FINDER_TOO_CLOSE) info = "Signal " + String(shown.rssi) + " dBm - too close, step back";
         else if (live) info = "Signal " + String(shown.rssi) + " dBm";
+        else if (fixed.latest > 0) info = String(fixed.latest, 2) + " MHz is always on: ignored";
         else if (strongest.mhz > 0)
             info = "Weak / noise " + String(strongest.mhz) + " MHz " + String(strongest.rssi) + " dBm (min " +
                    String(threshold) + ")";
@@ -445,12 +517,15 @@ struct Finder {
         }
         options.push_back({"Threshold = " + String(threshold), [this]() {
                                threshold = threshold <= -85 ? -55 : threshold - 10;
+                               fixed = FixedSignals();
                            }});
         options.push_back({String("Search = ") + finderSearchNames[search], [this]() {
                                search = (search + 1) % SEARCH_COUNT;
+                               fixed = FixedSignals();
                            }});
         options.push_back({"Clear", [this]() {
                                shown = real = RfReading();
+                               fixed = FixedSignals();
                                rf_hunt_start_from(0);
                                for (float &mhz : history) mhz = 0.f;
                            }});
@@ -512,6 +587,11 @@ struct Finder {
                     found.mhz, found.rssi, real.mhz > 0 ? "* maybe " + String(real.mhz, 2) + " MHz" : String()
                 );
                 rf_history_flush();
+                if (fixed.heard(found.mhz)) {
+                    Serial.println("Finder: " + String(found.mhz) + " is always on, set aside");
+                    rf_hunt_start_from(0); // Scan/copy must not start from it either
+                    live = false;
+                }
             }
             draw();
         }
