@@ -21,7 +21,7 @@
 #define FINDER_SAME_MHZ 0.05f // readings closer than this are the same transmitter
 #define HARMONIC_FROM_MHZ 779.f // below this a harmonic would come from under 280 MHz
 #define HARMONIC_CHECKS 3 // for each transmitter: the pause between two frames can hide the real one
-#define HARMONIC_MARGIN 5 // dB below the threshold where the real one is still believed
+#define HARMONIC_MARGIN 8 // dB below the threshold where the real one is still believed
 #define HARMONIC_LOSS 15 // dB the real one may be weaker: the antenna can hear the harmonic better
 #define HARMONIC_TOLERANCE 0.2f // MHz, between the measured frequency and a half or a third of the reading
 #define FIXED_AFTER_MS 8000 // on the air for this long: not a remote
@@ -233,7 +233,7 @@ static bool hunt_fundamental(const RfReading &heard, int threshold, RfReading &f
         rf_hop(base.mhz, RF_HUNT_BW);
         base.rssi = rf_level(20); // longer than the pause between two frames
         // A real 868 MHz transmitter is much weaker at 434.
-        if (base.rssi > threshold && base.rssi > heard.rssi - HUNT_BASE_LOSS && rf_measure_near(base, found))
+        if (base.rssi >= threshold && base.rssi > heard.rssi - HUNT_BASE_LOSS && rf_measure_near(base, found))
             return true;
     }
     return false;
@@ -265,7 +265,7 @@ bool RfHunter::step(int threshold, RfReading &found) {
     rf_hop(last.mhz, RF_HUNT_BW);
     last.rssi = rf_level(3);
     tft.drawPixel(0, 0, 0); // To make sure CC1101 shared with TFT works properly
-    if (last.rssi <= threshold) {
+    if (last.rssi < threshold) {
         if (recheckLeft == 0) hits = 0; // it was a glitch
         return false;
     }
@@ -422,7 +422,7 @@ struct Finder {
                 int rssi = rf_level(2);
                 if (fixed.covers(mhz, rssi, threshold)) continue;
                 if (rssi > best.rssi) best = {mhz, rssi};
-                if (best.rssi > threshold && ++tail > FINDER_WIDE_TAIL) return best;
+                if (best.rssi >= threshold && ++tail > FINDER_WIDE_TAIL) return best;
             }
         }
         if (!interrupted()) fixed.swept();
@@ -533,7 +533,14 @@ struct Finder {
             options.push_back({"Capture on " + label, [&captureOn, mhz]() { captureOn = mhz; }});
         }
         options.push_back({"Threshold = " + String(threshold), [this]() {
-                               threshold = threshold <= -85 ? -55 : threshold - 5;
+                               static const int steps[] = {-55, -60, -65, RF_HUNT_THRESHOLD, -70, -75, -80, -85};
+                               const int current = threshold;
+                               threshold = steps[0]; // after the last one
+                               for (const int step : steps) {
+                                   if (step >= current) continue;
+                                   threshold = step;
+                                   break;
+                               }
                                fixed = FixedSignals();
                            }});
         options.push_back({String("Search = ") + finderSearchNames[search], [this]() {
@@ -572,10 +579,10 @@ struct Finder {
             else {
                 found = search == SEARCH_COMMON ? coarse() : wide();
                 strongest = found;
-                if (found.rssi > threshold) {
+                if (found.rssi >= threshold) {
                     // The narrow filter may miss the burst: keep the rough value then.
                     RfReading exact = rf_measure_fine(found.mhz);
-                    if (exact.rssi > threshold) found = exact;
+                    if (exact.rssi >= threshold) found = exact;
                 }
                 if (strongest.rssi > threshold - 20)
                     Serial.println("Sweep: " + String(strongest.mhz) + " " + String(strongest.rssi) + "dBm");
@@ -585,7 +592,7 @@ struct Finder {
             if (search == SEARCH_FAST && is_antenna_band(found.mhz)) found = RfReading();
 
             const bool sameSignal = live && fabsf(found.mhz - shown.mhz) < FINDER_FINE_SPAN;
-            live = found.rssi > threshold;
+            live = found.rssi >= threshold;
             if (live) {
                 alert.found();
                 shown = found;

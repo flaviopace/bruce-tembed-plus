@@ -692,7 +692,7 @@ void RFScan::draw_status_line(const String &text, bool highlight) {
 void RFScan::update_scan_status() {
     unsigned long now = millis();
     if (peakFreq > 0 && now - peakMs > RF_SCAN_PEAK_HOLD_MS) peakFreq = 0;
-    if (hunter.last.rssi > rssiThreshold && (peakFreq <= 0 || hunter.last.rssi >= peakRssi)) {
+    if (hunter.last.rssi >= rssiThreshold && (peakFreq <= 0 || hunter.last.rssi >= peakRssi)) {
         peakFreq = hunter.last.mhz;
         peakRssi = hunter.last.rssi;
         peakMs = now;
@@ -1051,15 +1051,17 @@ void RFScan::reset_signals() {
 }
 
 void RFScan::set_threshold() {
-    int idx = constrain((-rssiThreshold - 55) / 5, 0, 5);
-    options = {
-        {"(-55) More Accurate", [&]() { rssiThreshold = -55; }},
-        {"(-60)",               [&]() { rssiThreshold = -60; }},
-        {"(-65)",               [&]() { rssiThreshold = -65; }},
-        {"(-70) Default",       [&]() { rssiThreshold = -70; }},
-        {"(-75)",               [&]() { rssiThreshold = -75; }},
-        {"(-80) Less Accurate", [&]() { rssiThreshold = -80; }},
-    };
+    static const int levels[] = {-55, -60, -65, RF_HUNT_THRESHOLD, -70, -75, -80};
+    int idx = 0;
+    options = {};
+    for (const int level : levels) {
+        if (level == rssiThreshold) idx = options.size();
+        const char *note = level == -55                 ? " More Accurate"
+                           : level == RF_HUNT_THRESHOLD ? " Default"
+                           : level == -80               ? " Less Accurate"
+                                                        : "";
+        options.push_back({"(" + String(level) + ")" + note, [this, level]() { rssiThreshold = level; }});
+    }
     draw_capture_list();
     loopOptions(options, MENU_TYPE_REGULAR, "RF threshold", idx, false, false, 0, true, true);
 }

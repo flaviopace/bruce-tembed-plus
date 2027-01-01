@@ -107,9 +107,9 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - L'elenco `subghz_frequency_list` ha dei buchi: con il filtro da 650 kHz ogni frequenza copre circa ±0,33 MHz.
 - Ogni cambio di banda commuta l'antenna e costa 10 ms, il doppio di un salto: `RfHunter` percorre una banda alla volta.
   Un giro dura circa 1 s misurato (1,6 s sulla 0.5.3); alternando le bande a ogni salto erano circa 5 s stimati. `board_test.py` lo controlla.
-- Un telecomando a 1 m può arrivare a soli -72 dBm, con il rumore sotto -78: la soglia di Record RAW è -75. In Frequency
-  Finder e Scan/copy il valore iniziale è -70 (`RF_HUNT_THRESHOLD`; con -65 un telecomando a mezzo metro, a -67, non si vedeva) e
-  si cambia da `Threshold`.
+- Un telecomando a 1 m può arrivare a soli -72 dBm, con il rumore sotto -78: Record RAW prende da -74 in su. Frequency
+  Finder e Scan/copy partono da -67 compreso (`RF_HUNT_THRESHOLD`, scelto da prove vere: un telecomando a mezzo metro a -67, il
+  rumore intorno a 400 MHz fino a -68) e si cambia da `Threshold`.
 - Un segnale sentito con il filtro largo non basta per agganciare: `rf_measure_near()` controlla che resti con quello
   stretto. Nella banda alta si sentono le armoniche dei telecomandi più bassi: `hunt_fundamental()` cerca la fondamentale.
 - La ricerca (`hunt_bands`) copre 280-348 MHz senza buchi, 387-468 solo sulle frequenze predefinite e 863-870 senza buchi.

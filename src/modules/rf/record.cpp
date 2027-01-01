@@ -169,7 +169,7 @@ static void rf_raw_record_update_status(
     }
 }
 
-#define RECORD_THRESHOLD -75 // dBm. A remote 1 m away can be as low as -72, the noise stays below -78
+#define RECORD_THRESHOLD -74 // dBm, the weakest signal taken. A remote 1 m away can be as low as -72, the noise stays below -78
 #define RECORD_ANIMATION_MS 200 // a full redraw takes longer than a hop
 
 // Looks for a transmitter on the same frequencies as Scan/copy. Returns 0 when cancelled.
@@ -265,7 +265,7 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu, float star
         previousMillis = millis();
         rf_raw_record_poll(rx, recorded, status, fakeRssiPresent);
         // The capture arrives when the remote is released: show at once that it is being recorded.
-        if (rssiFeature && !status.recordingStarted && ELECHOUSE_cc1101.getRssi() > RECORD_THRESHOLD)
+        if (rssiFeature && !status.recordingStarted && ELECHOUSE_cc1101.getRssi() >= RECORD_THRESHOLD)
             rf_raw_record_start(status);
 
         rf_raw_record_update_status(status, fakeRssiPresent, rssiFeature);

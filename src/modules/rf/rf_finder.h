@@ -14,9 +14,9 @@ struct RfReading {
 
 // Strongest of a few RSSI samples: OOK signals are off part of the time.
 int rf_level(int samples);
-// Where Frequency Finder and Scan/copy start. A remote half a meter away was heard at -67, the noise never above
-// -70 in 477 sweeps.
-#define RF_HUNT_THRESHOLD -70 // dBm
+// The weakest signal that Frequency Finder and Scan/copy believe at first. A remote half a meter away was heard at
+// -67, the noise around 400 MHz up to -68.
+#define RF_HUNT_THRESHOLD -67 // dBm
 
 // Steps around `center` with a narrow filter and returns the strongest point.
 RfReading rf_measure_fine(float center);
