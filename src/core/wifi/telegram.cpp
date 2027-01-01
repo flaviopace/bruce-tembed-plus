@@ -15,6 +15,7 @@
 #define TELEGRAM_STACK 10240 // the encrypted connection needs most of it
 
 #define POSITION_UPDATES 20      // latest messages of the chat to look at: a text may come after the position
+#define POSITION_REMINDER "GPS is off. To see where you are: attach > Location > Share live location"
 #define POSITION_LATE_MS 120000  // a message that waited longer for the WiFi: the phone may have moved since
 #define POSITION_MAX_AGE_S 43200 // 12 hours: after that it says nothing about where the phone is
 
@@ -30,6 +31,7 @@ struct Message {
 
 static QueueHandle_t box = NULL;
 static std::atomic<bool> running{false};
+static std::atomic<bool> remindPosition{true}; // the next message says when the phone does not share it
 
 bool telegramConfigured() { return !bruceConfig.telegramToken.isEmpty() && !bruceConfig.telegramChat.isEmpty(); }
 
@@ -43,6 +45,7 @@ struct PhonePosition {
     double latitude = 0, longitude = 0;
     int accuracy = 0;     // meters, 0 = unknown
     long long at = 0;     // seconds since 1970, UTC. 0 = not shared
+    long long liveUntil = 0; // the phone goes on updating it until then. 0 = it does not
 };
 
 // The newest position among the messages received by the bot. Only from `chat`: anybody can write to a bot.
@@ -53,7 +56,8 @@ static PhonePosition latest_position(const String &updates, const String &chat) 
         wanted["chat"]["id"] = true;
         wanted["date"] = true;
         wanted["edit_date"] = true;
-        for (const char *field : {"latitude", "longitude", "horizontal_accuracy"}) wanted["location"][field] = true;
+        for (const char *field : {"latitude", "longitude", "horizontal_accuracy", "live_period"})
+            wanted["location"][field] = true;
     }
     PhonePosition best;
     JsonDocument doc;
@@ -69,6 +73,9 @@ static PhonePosition latest_position(const String &updates, const String &chat) 
             best.longitude = message["location"]["longitude"];
             best.accuracy = lroundf(message["location"]["horizontal_accuracy"] | 0.f);
             best.at = at;
+            // Missing when the sharing was stopped, or for a position sent once.
+            const long long period = message["location"]["live_period"] | 0LL;
+            best.liveUntil = period > 0 ? message["date"].as<long long>() + period : 0;
         }
     }
     return best;
@@ -103,7 +110,7 @@ static String position_text(const PhonePosition &phone, long long now, bool late
     return text + "\nhttps://maps.google.com/?q=" + String(phone.latitude, 6) + "," + String(phone.longitude, 6);
 }
 
-// Adds where the phone is, when it is shared. Nothing of it is stored or printed.
+// Adds where the phone is, when it is shared, or once how to share it. Nothing of it is stored or printed.
 static String with_position(HTTPClient &http, WiFiClientSecure &client, const String &api, const String &text, bool late) {
     if (!http.begin(client, api + "/getUpdates?offset=-" + String(POSITION_UPDATES))) return text;
     const char *wanted[] = {"Date"};
@@ -111,7 +118,12 @@ static String with_position(HTTPClient &http, WiFiClientSecure &client, const St
     String position;
     if (http.GET() == 200) {
         const String updates = http.getString();
-        position = position_text(latest_position(updates, bruceConfig.telegramChat), http_date(http.header("Date")), late);
+        const PhonePosition phone = latest_position(updates, bruceConfig.telegramChat);
+        const long long now = http_date(http.header("Date"));
+        position = position_text(phone, now, late);
+        if (phone.liveUntil > now) remindPosition = true; // for when it ends
+        else if (remindPosition.exchange(false))
+            position += String(position.isEmpty() ? "" : "\n") + POSITION_REMINDER;
     }
     http.end();
     return position.isEmpty() ? text : text + "\n" + position;
@@ -189,6 +201,8 @@ void telegramNotify(const String &text) {
     }
 }
 
+void telegramRemindPosition() { remindPosition = true; }
+
 void telegramTest() {
     if (!telegramConfigured()) {
         displayError("Set it up from the PC", true);
@@ -199,6 +213,7 @@ void telegramTest() {
         return;
     }
     displayTextLine("Sending..");
+    telegramRemindPosition();
     const int status = telegram_send("T-Embed: test");
     Serial.println("Telegram: test " + String(status));
     if (status == 200) displaySuccess("Sent", true);

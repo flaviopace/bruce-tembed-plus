@@ -94,6 +94,7 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   Il messaggio dice anche dove si stava cercando (`Range:` `Fast`, `All MHz`, `Common`, la banda scelta o `Fixed frequency`).
   Se il telefono condivide la posizione in tempo reale nella chat del bot, ogni messaggio finisce con posizione, età, errore
   stimato e link alla mappa (`getUpdates`, solo dalla chat configurata). La posizione non va mai salvata né stampata sulla seriale.
+  Se non è condivisa (`live_period` assente o scaduto) lo ricorda a ogni collegamento WiFi e una volta quando la condivisione finisce.
 - `src/modules/rf/record.cpp`: Record RAW cerca sulle stesse frequenze di Scan/copy, le misura e non salva più quella
   trovata come fissa. Usa lo stesso ricevitore (`RfRxSession`). ESC durante la ricerca e `Main Menu` escono davvero.
 - `src/modules/rf/protocols/rf_codec.cpp`: il TE salvato è misurato sui bit, non sulla pausa tra due trame.

@@ -428,6 +428,7 @@ void updateTimezoneTask(void *pvParameters) {
         // Without the name of the network: it stays on the board.
         const int rssi = WiFi.RSSI();
         const char *quality = rssi >= -60 ? "excellent" : rssi >= -70 ? "good" : rssi >= -80 ? "fair" : "weak";
+        telegramRemindPosition();
         telegramNotify(
             String("Connected to WiFi\nSignal ") + quality + " (" + String(rssi) + " dBm)\n" + rf_history_time()
         );

@@ -16,6 +16,8 @@ bool telegramConfigured();
 void telegramNotify(const String &text);
 // "Signal good (-54 dBm)", for a radio signal. A remote held at about 1 m reads around -50.
 String telegramSignal(int rssi);
+// The next message says how to share the position, if the phone is not sharing it.
+void telegramRemindPosition();
 // Sends a message now and shows the result.
 void telegramTest();
 
