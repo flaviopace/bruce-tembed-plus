@@ -22,6 +22,7 @@ JsonDocument BruceConfig::toJson() const {
     setting["soundEnabled"] = soundEnabled;
     setting["soundVolume"] = soundVolume;
     setting["wifiAtStartup"] = wifiAtStartup;
+    setting["wifiAuto"] = wifiAuto;
     setting["instantBoot"] = instantBoot;
     setting["keyboardLang"] = keyboardLang;
 
@@ -241,6 +242,7 @@ void BruceConfig::fromFile(bool checkFS) {
         log_e("Fail");
     }
     // Missing in the files written by older versions: the default is fine, no need to save again.
+    if (!setting["wifiAuto"].isNull()) wifiAuto = setting["wifiAuto"].as<bool>();
     if (!setting["ledMode"].isNull()) ledMode = constrain(setting["ledMode"].as<int>(), 0, 2);
     if (!setting["ledEffect"].isNull()) {
         ledEffect = setting["ledEffect"].as<int>();
@@ -458,8 +460,8 @@ void BruceConfig::saveFile() {
         return;
     };
 
-    // Serialize JSON to file
-    serializeJsonPretty(jsonDoc, Serial);
+    // Serialize JSON to file. Not to the log: it holds the WiFi passwords.
+    Serial.println("Config saved");
     if (serializeJsonPretty(jsonDoc, file) < 5) log_e("Failed to write config file");
     else log_i("config file written successfully");
 
@@ -576,6 +578,11 @@ void BruceConfig::validateSoundVolumeValue() {
 void BruceConfig::setWifiAtStartup(int value) {
     wifiAtStartup = value;
     validateWifiAtStartupValue();
+    saveFile();
+}
+
+void BruceConfig::setWifiAuto(bool value) {
+    wifiAuto = value;
     saveFile();
 }
 

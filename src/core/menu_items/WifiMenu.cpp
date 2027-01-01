@@ -5,6 +5,7 @@
 #include "core/utils.h"
 #include "core/wifi/webInterface.h"
 #include "core/wifi/wg.h"
+#include "core/wifi/wifi_auto.h"
 #include "core/wifi/wifi_common.h"
 #include "core/wifi/wifi_mac.h"
 #include "modules/ethernet/ARPScanner.h"
@@ -62,7 +63,17 @@ void WifiMenu::optionsMenu() {
              }},
         };
     }
-    if (WiFi.getMode() != WIFI_MODE_NULL) { options.push_back({"Turn Off WiFi", wifiDisconnect}); }
+    if (WiFi.getMode() != WIFI_MODE_NULL) { 
+        options.push_back({"Turn Off WiFi", []() {
+                               wifiDisconnect();
+                               wifiAutoPause();
+                           }});
+    }
+    options.push_back({String("Auto Connect: ") + (bruceConfig.wifiAuto ? "ON" : "OFF"), [this]() {
+                           bruceConfig.setWifiAuto(!bruceConfig.wifiAuto);
+                           if (bruceConfig.wifiAuto) wifiAutoResume();
+                           optionsMenu();
+                       }});
     if (WiFi.getMode() & WIFI_MODE_STA && WiFi.isConnected()) {
         options.push_back({"AP info", displayAPInfo});
     }

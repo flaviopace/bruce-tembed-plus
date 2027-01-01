@@ -55,6 +55,7 @@ public:
     int soundEnabled = 1;
     int soundVolume = 100;
     int wifiAtStartup = 0;
+    bool wifiAuto = false; // joins a saved network as soon as it is in range, see wifi_auto.h
     int instantBoot = 0;
     String keyboardLang = "QWERTY"; // "QWERTY" | "AZERTY" | "QWERTZ"
 
@@ -151,6 +152,7 @@ public:
     void validateSoundEnabledValue();
     void validateSoundVolumeValue();
     void setWifiAtStartup(int value);
+    void setWifiAuto(bool value);
     void validateWifiAtStartupValue();
 
 #ifdef HAS_RGB_LED

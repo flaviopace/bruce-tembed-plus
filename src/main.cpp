@@ -574,7 +574,7 @@ void setup() {
         boot_screen_anim();
         startup_sound();
     }
-    if (bruceConfig.wifiAtStartup) {
+    if (bruceConfig.wifiAtStartup && !bruceConfig.wifiAuto) { // the main menu takes care of it
         log_i("Loading Wifi at Startup");
         xTaskCreate(
             wifiConnectTask,   // Task function

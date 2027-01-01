@@ -409,6 +409,13 @@ bool wifiConnecttoKnownNet(void) {
     return result;
 }
 
+void wifiConnectedInBackground() {
+    wifiConnected = true;
+    wifiIP = WiFi.localIP().toString();
+    if (timezoneTaskHandle == NULL)
+        xTaskCreate(updateTimezoneTask, "updateTimezone", 4096, NULL, 1, &timezoneTaskHandle);
+}
+
 void updateTimezoneTask(void *pvParameters) {
     // Wait a bit for connection to stabilize before updating timezone
     vTaskDelay(5000 / portTICK_PERIOD_MS);

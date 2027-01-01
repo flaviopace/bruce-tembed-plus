@@ -74,4 +74,7 @@ bool _setupAP();
 
 void updateTimezoneTask(void *pvParameters);
 
+// Notes a connection made without a screen, and takes the time from it.
+void wifiConnectedInBackground();
+
 #endif

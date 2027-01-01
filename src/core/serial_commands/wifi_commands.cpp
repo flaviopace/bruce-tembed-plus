@@ -1,5 +1,6 @@
 #include "wifi_commands.h"
 #include "core/wifi/webInterface.h"
+#include "core/wifi/wifi_auto.h"
 #include "core/wifi/wifi_common.h" //to return MAC addr
 #include <globals.h>
 #if !defined(LITE_VERSION)
@@ -26,12 +27,14 @@ uint32_t wifiCallback(cmd *c) {
 
     if (status == "off") {
         wifiDisconnect();
+        wifiAutoPause();
         return true;
     } else if (status == "on") {
         if (wifiConnected) {
             serialDevice->println("Wifi already connected");
             return true;
         }
+        wifiAutoPause(); // until connected
         if (wifiConnecttoKnownNet()) return true;
         wifiDisconnect();
         return _setupAP();

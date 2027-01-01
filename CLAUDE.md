@@ -81,6 +81,10 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   nuova sessione trova qualcosa. Un segnale che si ripete è una riga sola finché non tace per 10 minuti
   (`HISTORY_BREAK_MS`), anche se se ne alternano altri. La scheda non ha un orologio a batteria: all'accensione riprende
   l'ultima ora salvata e l'ora è segnata con `~` finché non si collega al WiFi o la si imposta (`clock_estimated`).
+- `src/core/wifi/wifi_auto.*`: `WiFi > Auto Connect` (predefinito spento): dal menu principale cerca le reti salvate ogni 5 s
+  (ogni minuto a schermo spento) e si collega, per esempio all'hotspot del telefono; così prende anche l'ora. Tra un controllo e
+  l'altro il WiFi è spento, per la batteria. Mai dentro gli strumenti: `wifiAutoStop()` chiude il controllo prima di aprirli.
+  `Turn Off WiFi` lo mette in pausa fino al prossimo collegamento a mano o al riavvio.
 - `src/modules/rf/record.cpp`: Record RAW cerca sulle stesse frequenze di Scan/copy, le misura e non salva più quella
   trovata come fissa. Usa lo stesso ricevitore (`RfRxSession`). ESC durante la ricerca e `Main Menu` escono davvero.
 - `src/modules/rf/protocols/rf_codec.cpp`: il TE salvato è misurato sui bit, non sulla pausa tra due trame.

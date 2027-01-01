@@ -1,6 +1,7 @@
 #include "display.h"
 #include "hal/power/gauge.h"
 #include "core/wifi/webInterface.h" // for server
+#include "core/wifi/wifi_auto.h"
 #include "core/wifi/wg.h"           //for isConnectedWireguard to print wireguard lock
 #include "mykeyboard.h"
 #include "settings.h" //for timeStr
@@ -650,6 +651,7 @@ int loopOptions(
         if (exit) break;
         if (menuType == MENU_TYPE_MAIN) {
             checkReboot();
+            wifiAutoTick();
             if (devModeCounter >= 5 && !bruceConfig.devMode) {
                 bruceConfig.setDevMode(true);
                 displayInfo("Dev Mode Enabled", true);
@@ -924,6 +926,8 @@ int loopOptions(
         // interpreter -> loopOptions helper inside the Javascript
         if (interpreter_state > 0 && !interpreter) { break; }
     }
+
+    if (menuType == MENU_TYPE_MAIN) wifiAutoStop();
 
     // Restore the caller's list before running the action, which may rebuild it.
     if (homeAppended) {
