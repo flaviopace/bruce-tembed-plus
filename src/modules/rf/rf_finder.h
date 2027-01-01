@@ -55,6 +55,7 @@ private:
 };
 
 // Next searches of RfHunter visit this frequency first, and often. 0 = none. Not kept after a restart.
+// Ignored between 390.4 and 395 MHz: only fixed antennas are heard there.
 void rf_hunt_start_from(float mhz);
 
 // Measures the frequency of a nearby transmitter: coarse sweep, then fine steps.

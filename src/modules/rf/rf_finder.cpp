@@ -32,6 +32,12 @@
 #define HUNT_RECHECKS 10 // about 55 ms, longer than the pause between two frames
 #define FINDER_RSSI_MIN -100
 #define FINDER_RSSI_MAX -20
+// The antennas of the emergency services (TETRA, 390-395 MHz in Europe) are always on the air: they would
+// hold the search there. It starts above 390.00, which some American remotes use.
+#define ANTENNAS_FROM_MHZ 390.4f
+#define ANTENNAS_TO_MHZ 395.f
+
+static bool is_antenna_band(float mhz) { return mhz > ANTENNAS_FROM_MHZ && mhz < ANTENNAS_TO_MHZ; }
 
 void rf_hop(float mhz, float bandwidth) {
     ELECHOUSE_cc1101.setSidle();
@@ -114,7 +120,9 @@ static const float hunt_priority_freqs[] = {433.920f, 868.350f};
 // What Frequency Finder read last: the search starts there.
 static float huntStart = 0.f;
 
-void rf_hunt_start_from(float mhz) { huntStart = mhz; }
+void rf_hunt_start_from(float mhz) {
+    if (!is_antenna_band(mhz)) huntStart = mhz;
+}
 
 // Inside the bands of the selected range? The Finder also reads outside of them.
 static bool hunt_covers(float mhz) {
@@ -276,7 +284,7 @@ bool RfHunter::step(int threshold, RfReading &found) {
 namespace {
 // What Frequency Finder sweeps, in the order of its menu.
 enum FinderSearch {
-    SEARCH_FAST,   // the bands used by remotes in Europe, without holes
+    SEARCH_FAST,   // the bands used by remotes in Europe, without holes except is_antenna_band()
     SEARCH_ALL,    // every frequency the radio can tune, mobile phones included
     SEARCH_COMMON, // only the predefined frequencies
     SEARCH_COUNT
@@ -321,6 +329,7 @@ struct Finder {
         int tail = 0;
         for (const auto &band : bands) {
             for (float mhz = band[0]; mhz <= band[1] && !interrupted(); mhz += FINDER_WIDE_STEP) {
+                if (!all && is_antenna_band(mhz)) continue;
                 alert.tick();
                 rf_hop(mhz, filterSet ? 0 : RF_HUNT_BW);
                 filterSet = true;
@@ -480,6 +489,8 @@ struct Finder {
                     Serial.println("Sweep: " + String(strongest.mhz) + " " + String(strongest.rssi) + "dBm");
             }
             if (interrupted()) continue;
+            // The fine measure can slide there from next to it.
+            if (search == SEARCH_FAST && is_antenna_band(found.mhz)) found = RfReading();
 
             const bool sameSignal = live && fabsf(found.mhz - shown.mhz) < FINDER_FINE_SPAN;
             live = found.rssi > threshold;
