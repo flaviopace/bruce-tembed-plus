@@ -91,6 +91,8 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   per ogni Record RAW riuscito e per ogni `.sub` salvato: frequenza, segnale, tipo di telecomando, nome del file, mai i codici.
   Anche a ogni collegamento WiFi, senza il nome della rete. Lo invia un task in sottofondo; senza WiFi aspetta (10 messaggi al massimo).
   Chiave del bot e chat stanno solo nella configurazione della scheda: le scrive `tools/telegram_setup.py`, via USB.
+  Se il telefono condivide la posizione in tempo reale nella chat del bot, ogni messaggio finisce con posizione, età, errore
+  stimato e link alla mappa (`getUpdates`, solo dalla chat configurata). La posizione non va mai salvata né stampata sulla seriale.
 - `src/modules/rf/record.cpp`: Record RAW cerca sulle stesse frequenze di Scan/copy, le misura e non salva più quella
   trovata come fissa. Usa lo stesso ricevitore (`RfRxSession`). ESC durante la ricerca e `Main Menu` escono davvero.
 - `src/modules/rf/protocols/rf_codec.cpp`: il TE salvato è misurato sui bit, non sulla pausa tra due trame.

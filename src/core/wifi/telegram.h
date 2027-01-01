@@ -6,6 +6,8 @@
 // RF > Config > Telegram: a message on the phone when a radio tool finds something, and when the board joins a
 // WiFi. It goes only to the chat in the configuration. The key of the bot and the chat are stored only on the
 // board: tools/telegram_setup.py writes them there.
+// When the phone shares its live location in that chat, every message ends with the position and a map link. The
+// board asks for it while sending and does not keep it.
 
 // Key and chat are both set.
 bool telegramConfigured();
