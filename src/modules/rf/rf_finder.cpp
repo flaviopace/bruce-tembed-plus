@@ -292,11 +292,15 @@ namespace {
 // What Frequency Finder sweeps, in the order of its menu.
 enum FinderSearch {
     SEARCH_FAST,   // the bands used by remotes in Europe, without holes except is_antenna_band()
+    SEARCH_LOW,    // only 280-348 MHz: less than half the time, so a short press is heard more often
     SEARCH_ALL,    // every frequency the radio can tune, mobile phones included
     SEARCH_COMMON, // only the predefined frequencies
     SEARCH_COUNT
 };
-const char *const finderSearchNames[SEARCH_COUNT] = {"Fast", "All MHz", "Common"};
+const char *const finderSearchNames[SEARCH_COUNT] = {"Fast", "Low", "All MHz", "Common"};
+
+// No noise was heard above -74 in the low band, so weaker remotes can be believed there.
+static int default_threshold(int search) { return search == SEARCH_LOW ? -70 : RF_HUNT_THRESHOLD; }
 
 // The antennas of the mobile phones, always on the air: several operators side by side, so the whole band is
 // set aside at once.
@@ -415,6 +419,7 @@ struct Finder {
         bool filterSet = false;
         int tail = 0;
         for (const auto &band : bands) {
+            if (search == SEARCH_LOW && &band != bands) break;
             for (float mhz = band[0]; mhz <= band[1] && !interrupted(); mhz += FINDER_WIDE_STEP) {
                 if (!all && is_antenna_band(mhz)) continue;
                 alert.tick();
@@ -555,7 +560,9 @@ struct Finder {
                                fixed = FixedSignals();
                            }});
         options.push_back({String("Search = ") + finderSearchNames[search], [this]() {
+                               const bool untouched = threshold == default_threshold(search);
                                search = (search + 1) % SEARCH_COUNT;
+                               if (untouched) threshold = default_threshold(search);
                                fixed = FixedSignals();
                            }});
         options.push_back({"Clear", [this]() {

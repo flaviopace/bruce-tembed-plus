@@ -61,7 +61,8 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   fissi). `Edit` rinomina ed elimina. Per i rolling code chiede conferma.
 - `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`. `Search` = `Fast` (predefinito: 280-348, 387-464
   e 863-870 MHz senza buchi), `All MHz` (anche il resto di 779-928, cellulari compresi) o `Common` (solo le predefinite).
-  Un giro misurato: 0,8 s, 1,5 s e 0,2 s. `Fast` salta 390,4-395 MHz (`is_antenna_band()`): lì si sentono solo le antenne
+  `Low` (solo 280-348 MHz, soglia -70 perché lì il rumore è più basso) fa un giro in
+  circa 0,4 s: per le pressioni brevi, ma non sente 433,92. Gli altri: 0,8 s, 1,5 s e 0,2 s. `Fast` salta 390,4-395 MHz (`is_antenna_band()`): lì si sentono solo le antenne
   fisse dei servizi di emergenza (TETRA), che bloccherebbero la ricerca. 390,00 resta, per i telecomandi americani.
   Accanto alla frequenza i dBm: dal vivo mentre il segnale c'è, poi il valore più forte, che resta sullo schermo.
   Un segnale acceso da più di 8 s non è un telecomando: viene messo da parte (`FixedSignals`) finché non tace, così anche
@@ -92,7 +93,7 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   per ogni Record RAW riuscito e per ogni `.sub` salvato: frequenza, segnale, tipo di telecomando, nome del file, mai i codici.
   Anche a ogni collegamento WiFi, senza il nome della rete. Lo invia un task in sottofondo; senza WiFi aspetta (10 messaggi al massimo).
   Chiave del bot e chat stanno solo nella configurazione della scheda: le scrive `tools/telegram_setup.py`, via USB.
-  Il messaggio dice anche dove si stava cercando (`Range:` `Fast`, `All MHz`, `Common`, la banda scelta o `Fixed frequency`).
+  Il messaggio dice anche dove si stava cercando (`Range:` `Fast`, `Low`, `All MHz`, `Common`, la banda scelta o `Fixed frequency`).
   Se il telefono condivide la posizione in tempo reale nella chat del bot, ogni messaggio finisce con posizione, età, errore
   stimato e link alla mappa (`getUpdates`, solo dalla chat configurata). La posizione non va mai salvata né stampata sulla seriale.
   Se non è condivisa (`live_period` assente o scaduto) lo ricorda a ogni collegamento WiFi e una volta quando la condivisione finisce.
