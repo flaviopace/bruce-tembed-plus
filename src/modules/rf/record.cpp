@@ -213,6 +213,7 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu, float star
     drawMainBorder();
     rf_raw_record_draw(status);
 
+    const String range = rf_range_name(!rssiFeature || startFreq > 0 || bruceConfigPins.rfFxdFreq);
     status.frequency = startFreq > 0 ? startFreq : bruceConfigPins.rfFreq;
     if (rssiFeature && !bruceConfigPins.rfFxdFreq && startFreq <= 0) {
         rf_set_session_fixed(false); // hopping profile
@@ -297,7 +298,8 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu, float star
     deinitRfModule();
     if (!recorded.codes.empty())
         telegramNotify(
-            "Record RAW: " + String(recorded.frequency, 2) + " MHz\n" + (rssiFeature ? telegramSignal(peakRssi) + "\n" : "") +
+            "Record RAW: " + String(recorded.frequency, 2) + " MHz\nRange: " + range + "\n" +
+            (rssiFeature ? telegramSignal(peakRssi) + "\n" : "") +
             String(recorded.codes.size()) + " captures, not saved yet\n" + rf_history_time()
         );
     if (recorded.codes.empty() && !returnToMenu) {

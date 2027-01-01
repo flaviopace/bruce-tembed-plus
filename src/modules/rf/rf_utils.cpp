@@ -15,6 +15,10 @@ const int range_limits[4][2] = {
 };
 const char *subghz_frequency_ranges[] = {"300-348 MHz", "387-464 MHz", "779-928 MHz", "All ranges"};
 
+String rf_range_name(bool fixed) {
+    return fixed ? "Fixed frequency" : subghz_frequency_ranges[constrain(bruceConfigPins.rfScanRange, 0, 3)];
+}
+
 String rf_subghz_header(float frequencyMHz) {
     return "Filetype: Bruce SubGhz File\nVersion: 1\n" + String("Frequency: ") +
            String(int(frequencyMHz * 1000000)) + "\n";

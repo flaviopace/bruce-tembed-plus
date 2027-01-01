@@ -245,7 +245,7 @@ bool RFScan::fast_scan() {
     }
     if (!autoResume) bruceConfigPins.setRfFreq(found.mhz, 1); // change to fixed frequency
     alert.found();
-    rf_history_add(found.mhz, found.rssi);
+    rf_history_add(found.mhz, found.rssi, rf_range_name(false));
     frequency = found.mhz;
     lockedAtMs = millis();
     peakFreq = 0;
@@ -502,7 +502,13 @@ bool RFScan::add_capture() {
     selected = captures.size() - 1;
     listDirty = true;
     alert.found();
-    rf_history_add(cap.freq, 0, cap.code.protocol, rf_code_details(cap.code));
+    rf_history_add(
+        cap.freq,
+        0,
+        rf_range_name(pinnedFreq > 0 || bruceConfigPins.rfFxdFreq),
+        cap.code.protocol,
+        rf_code_details(cap.code)
+    );
     rf_history_flush();
 
     if (autoSave) save_signal(selected);

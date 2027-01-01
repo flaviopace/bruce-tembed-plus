@@ -584,7 +584,10 @@ struct Finder {
                 rf_hunt_start_from(real.mhz > 0 ? real.mhz : shown.mhz);
                 remember(found.mhz);
                 rf_history_add(
-                    found.mhz, found.rssi, real.mhz > 0 ? "* maybe " + String(real.mhz, 2) + " MHz" : String()
+                    found.mhz,
+                    found.rssi,
+                    finderSearchNames[search],
+                    real.mhz > 0 ? "* maybe " + String(real.mhz, 2) + " MHz" : String()
                 );
                 rf_history_flush();
                 if (fixed.heard(found.mhz)) {

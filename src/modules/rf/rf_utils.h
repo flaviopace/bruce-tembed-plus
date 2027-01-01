@@ -17,6 +17,8 @@ rmt_channel_handle_t setup_rf_rx(bool radioReady = false);
 
 extern const float subghz_frequency_list[57];
 extern const char *subghz_frequency_ranges[];
+// Where Scan/copy and Record RAW look, for the message on the phone: the saved range, or one frequency.
+String rf_range_name(bool fixed);
 extern const int range_limits[4][2];
 extern bool rmtInstalled;
 
