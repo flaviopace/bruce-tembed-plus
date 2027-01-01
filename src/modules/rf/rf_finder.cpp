@@ -379,6 +379,7 @@ struct Finder {
     FixedSignals fixed;
     RfReading shown;
     RfReading strongest; // of the last sweep, also below the threshold
+    int peakRssi = 0;    // of the transmitter in `shown`
     bool live = false;
     int search = SEARCH_FAST;
     float history[FINDER_HISTORY] = {0};
@@ -471,6 +472,16 @@ struct Finder {
         const String big = shown.mhz > 0 ? String(shown.mhz, 2) : String("---.--");
         tft.drawCentreString(" " + big + (real.mhz > 0 ? "*" : " "), tftWidth / 2, bigY, 1);
 
+        // Next to it: how strong it is now, then how strong it was at most.
+        const int levelX = tftWidth - BORDER_PAD_X - 10 - 4 * LW * FM;
+        const int level = live ? shown.rssi : peakRssi;
+        char text[8] = "    ";
+        if (shown.mhz > 0) snprintf(text, sizeof(text), "%4d", level);
+        tft.setTextSize(FM);
+        tft.drawString(text, levelX, bigY, 1);
+        tft.setTextSize(FP);
+        tft.drawString(shown.mhz > 0 ? "dBm" : "   ", levelX + 4 * LW * FM - 3 * LW * FP, bigY + FM * LH + 2, 1);
+
         int width = live ? map(constrain(shown.rssi, FINDER_RSSI_MIN, FINDER_RSSI_MAX), FINDER_RSSI_MIN,
                                FINDER_RSSI_MAX, 0, barW)
                          : 0;
@@ -481,8 +492,8 @@ struct Finder {
 
         String info = "Hold the remote pressed, about 1 m away";
         if (real.mhz > 0) info = "* harmonic? It may really be " + String(real.mhz, 2) + " MHz";
-        else if (live && shown.rssi > FINDER_TOO_CLOSE) info = "Signal " + String(shown.rssi) + " dBm - too close, step back";
-        else if (live) info = "Signal " + String(shown.rssi) + " dBm";
+        else if (live && shown.rssi > FINDER_TOO_CLOSE) info = "Too close, step back";
+        else if (live) info = "Signal " + String(shown.rssi >= -50 ? "strong" : shown.rssi >= -65 ? "good" : "weak");
         else if (!fixed.latest.isEmpty()) info = fixed.latest + " MHz is always on: ignored";
         else if (strongest.mhz > 0)
             info = "Weak / noise " + String(strongest.mhz) + " MHz " + String(strongest.rssi) + " dBm (min " +
@@ -596,6 +607,7 @@ struct Finder {
             if (live) {
                 alert.found();
                 shown = found;
+                if (!sameSignal || found.rssi > peakRssi) peakRssi = found.rssi;
                 if (!sameSignal) {
                     real = RfReading();
                     harmonicChecks = 0;
