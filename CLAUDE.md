@@ -64,7 +64,7 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   Un giro misurato: 0,8 s, 1,5 s e 0,2 s. `Fast` salta 390,4-395 MHz (`is_antenna_band()`): lì si sentono solo le antenne
   fisse dei servizi di emergenza (TETRA), che bloccherebbero la ricerca. 390,00 resta, per i telecomandi americani.
   Un segnale acceso da più di 8 s non è un telecomando: viene messo da parte (`FixedSignals`) finché non tace, così anche
-  `All MHz` continua a cercare vicino a un'antenna.
+  `All MHz` e `Common` continuano a cercare vicino ai ripetitori dei cellulari (779-821 e 925-928 MHz, larghi vari MHz).
   Un `*` accanto alla lettura = possibile armonica: a metà o a un terzo c'è una portante (`harmonic_of()`), mostrata sotto
   e nello storico. Scan/copy invece passa da solo alla fondamentale.
   L'ultima lettura è il punto di partenza di Scan/copy e Record RAW (`rf_hunt_start_from()`), che poi cercano anche altrove;
@@ -106,8 +106,9 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - L'elenco `subghz_frequency_list` ha dei buchi: con il filtro da 650 kHz ogni frequenza copre circa ±0,33 MHz.
 - Ogni cambio di banda commuta l'antenna e costa 10 ms, il doppio di un salto: `RfHunter` percorre una banda alla volta.
   Un giro dura circa 1 s misurato (1,6 s sulla 0.5.3); alternando le bande a ogni salto erano circa 5 s stimati. `board_test.py` lo controlla.
-- Un telecomando a 1 m può arrivare a soli -72 dBm, con il rumore sotto -78: la soglia di Record RAW è -75. In Scan/copy
-  il valore iniziale resta -65 e si cambia da `Threshold`.
+- Un telecomando a 1 m può arrivare a soli -72 dBm, con il rumore sotto -78: la soglia di Record RAW è -75. In Frequency
+  Finder e Scan/copy il valore iniziale è -70 (`RF_HUNT_THRESHOLD`; con -65 un telecomando a mezzo metro, a -67, non si vedeva) e
+  si cambia da `Threshold`.
 - Un segnale sentito con il filtro largo non basta per agganciare: `rf_measure_near()` controlla che resti con quello
   stretto. Nella banda alta si sentono le armoniche dei telecomandi più bassi: `hunt_fundamental()` cerca la fondamentale.
 - La ricerca (`hunt_bands`) copre 280-348 MHz senza buchi, 387-468 solo sulle frequenze predefinite e 863-870 senza buchi.

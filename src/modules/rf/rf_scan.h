@@ -73,7 +73,7 @@ private:
     RfHunter hunter;
     RfAlert alert;
     float found_freq = 0.f;
-    int rssiThreshold = -65;
+    int rssiThreshold = RF_HUNT_THRESHOLD;
 
     // Capture list shown on the scan screen: every signal kept in memory until
     // the user deletes it or leaves the feature.

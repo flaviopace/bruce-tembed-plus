@@ -21,12 +21,15 @@
 #define FINDER_SAME_MHZ 0.05f // readings closer than this are the same transmitter
 #define HARMONIC_FROM_MHZ 779.f // below this a harmonic would come from under 280 MHz
 #define HARMONIC_CHECKS 3 // for each transmitter: the pause between two frames can hide the real one
-#define HARMONIC_MARGIN 10 // dB below the threshold where the real one is still believed
+#define HARMONIC_MARGIN 5 // dB below the threshold where the real one is still believed
 #define HARMONIC_LOSS 15 // dB the real one may be weaker: the antenna can hear the harmonic better
 #define HARMONIC_TOLERANCE 0.2f // MHz, between the measured frequency and a half or a third of the reading
 #define FIXED_AFTER_MS 8000 // on the air for this long: not a remote
 #define FIXED_PAUSE_MS 2000 // longer than a sweep of all the bands: the same transmitter was just lost for a moment
 #define FIXED_SPAN 1.0f     // MHz on each side where the wide filter still hears it
+#define FIXED_JUMP 3.0f     // MHz between two readings of a wide transmitter
+#define FIXED_WIDTH_MAX 35.f // MHz, the readings on a wide transmitter move this much
+#define FIXED_SILENT_SWEEPS 3
 #define FIXED_MAX 8
 #define FINDER_TOO_CLOSE -35 // dBm, the receiver starts to overload
 #define HUNT_PRIORITY_EVERY 24 // hops between two visits to the priority frequencies, about 0.2 s
@@ -295,37 +298,51 @@ enum FinderSearch {
 };
 const char *const finderSearchNames[SEARCH_COUNT] = {"Fast", "All MHz", "Common"};
 
-// Transmitters that never stop, such as the antennas of a radio network: the Finder would follow them and
-// never look for a remote. They are set aside until they go silent.
+// The antennas of the mobile phones, always on the air: several operators side by side, so the whole band is
+// set aside at once.
+static const float phone_antennas[][2] = {{758.f, 821.f}, {925.f, 960.f}};
+
+// Transmitters that never stop, such as the antennas of the mobile phones: the Finder would follow them and
+// never look for a remote. They are set aside until they go silent. Some are several MHz wide, and their
+// strongest point moves all the time: what counts is the stretch where the readings fall.
 class FixedSignals {
 public:
-    float latest = 0.f; // the last one set aside, to show it
+    String latest; // the last one set aside, to show it
 
     // For every reading above the threshold. True when its transmitter has just been set aside.
     bool heard(float mhz) {
         const unsigned long now = millis();
-        const bool same = nowMhz > 0 && fabsf(mhz - nowMhz) < FIXED_SPAN && now - heardAt < FIXED_PAUSE_MS;
+        const float from = min(current.from, mhz), to = max(current.to, mhz);
+        const bool same = current.from > 0 && mhz > current.from - FIXED_JUMP && mhz < current.to + FIXED_JUMP &&
+                          to - from < FIXED_WIDTH_MAX && now - heardAt < FIXED_PAUSE_MS;
         heardAt = now;
         if (!same) {
-            nowMhz = mhz;
+            current.from = current.to = mhz;
             since = now;
+            return false;
         }
+        current.from = from;
+        current.to = to;
         if (now - since < FIXED_AFTER_MS) return false;
-        nowMhz = 0.f;
-        latest = mhz;
-        Entry *place = list;
-        for (Entry &entry : list)
-            if (entry.mhz <= 0) place = &entry;
-        *place = Entry();
-        place->mhz = mhz;
+        for (const auto &band : phone_antennas) {
+            if (from < band[0] - FIXED_SPAN || to > band[1] + FIXED_SPAN) continue;
+            current.from = band[0];
+            current.to = band[1];
+        }
+        Stretch *place = list;
+        for (Stretch &entry : list)
+            if (entry.from <= 0) place = &entry;
+        *place = current;
+        latest = to - from < 0.5f ? String(mhz, 2) : String(from, 1) + "-" + String(to, 1);
+        current = Stretch();
         return true;
     }
 
     // For every step of a sweep: true when it only hears one of them.
     bool covers(float mhz, int rssi, int threshold) {
         bool covered = false;
-        for (Entry &entry : list) {
-            if (entry.mhz <= 0 || fabsf(entry.mhz - mhz) >= FIXED_SPAN) continue;
+        for (Stretch &entry : list) {
+            if (entry.from <= 0 || mhz <= entry.from - FIXED_SPAN || mhz >= entry.to + FIXED_SPAN) continue;
             covered = true;
             // A little below the threshold too, or a level that swings around it would come back every time.
             if (rssi > max(threshold - 10, -76)) entry.onAir = true;
@@ -335,30 +352,30 @@ public:
 
     // At the end of a whole sweep: a remote held for long was released, it can be found again.
     void swept() {
-        for (Entry &entry : list) {
-            if (entry.mhz <= 0) continue;
+        for (Stretch &entry : list) {
+            if (entry.from <= 0) continue;
             if (entry.onAir) entry.silentSweeps = 0;
-            else if (++entry.silentSweeps >= 2) {
-                if (entry.mhz == latest) latest = 0.f;
-                entry = Entry();
-            }
+            else if (++entry.silentSweeps >= FIXED_SILENT_SWEEPS) entry = Stretch();
             entry.onAir = false;
         }
+        bool any = false;
+        for (const Stretch &entry : list) any = any || entry.from > 0;
+        if (!any) latest = "";
     }
 
 private:
-    struct Entry {
-        float mhz = 0.f;
+    struct Stretch {
+        float from = 0.f, to = 0.f; // MHz
         bool onAir = false;
         int silentSweeps = 0;
     };
-    Entry list[FIXED_MAX];
-    float nowMhz = 0.f; // where the current transmitter was heard first
+    Stretch list[FIXED_MAX];
+    Stretch current; // where the current transmitter was heard so far
     unsigned long since = 0, heardAt = 0;
 };
 
 struct Finder {
-    int threshold = -65;
+    int threshold = RF_HUNT_THRESHOLD;
     FixedSignals fixed;
     RfReading shown;
     RfReading strongest; // of the last sweep, also below the threshold
@@ -466,7 +483,7 @@ struct Finder {
         if (real.mhz > 0) info = "* harmonic? It may really be " + String(real.mhz, 2) + " MHz";
         else if (live && shown.rssi > FINDER_TOO_CLOSE) info = "Signal " + String(shown.rssi) + " dBm - too close, step back";
         else if (live) info = "Signal " + String(shown.rssi) + " dBm";
-        else if (fixed.latest > 0) info = String(fixed.latest, 2) + " MHz is always on: ignored";
+        else if (!fixed.latest.isEmpty()) info = fixed.latest + " MHz is always on: ignored";
         else if (strongest.mhz > 0)
             info = "Weak / noise " + String(strongest.mhz) + " MHz " + String(strongest.rssi) + " dBm (min " +
                    String(threshold) + ")";
@@ -516,7 +533,7 @@ struct Finder {
             options.push_back({"Capture on " + label, [&captureOn, mhz]() { captureOn = mhz; }});
         }
         options.push_back({"Threshold = " + String(threshold), [this]() {
-                               threshold = threshold <= -85 ? -55 : threshold - 10;
+                               threshold = threshold <= -85 ? -55 : threshold - 5;
                                fixed = FixedSignals();
                            }});
         options.push_back({String("Search = ") + finderSearchNames[search], [this]() {
@@ -591,7 +608,7 @@ struct Finder {
                 );
                 rf_history_flush();
                 if (fixed.heard(found.mhz)) {
-                    Serial.println("Finder: " + String(found.mhz) + " is always on, set aside");
+                    Serial.println("Finder: " + fixed.latest + " MHz is always on, set aside");
                     rf_hunt_start_from(0); // Scan/copy must not start from it either
                     live = false;
                 }

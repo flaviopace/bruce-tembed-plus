@@ -1055,8 +1055,8 @@ void RFScan::set_threshold() {
     options = {
         {"(-55) More Accurate", [&]() { rssiThreshold = -55; }},
         {"(-60)",               [&]() { rssiThreshold = -60; }},
-        {"(-65) Default",       [&]() { rssiThreshold = -65; }},
-        {"(-70)",               [&]() { rssiThreshold = -70; }},
+        {"(-65)",               [&]() { rssiThreshold = -65; }},
+        {"(-70) Default",       [&]() { rssiThreshold = -70; }},
         {"(-75)",               [&]() { rssiThreshold = -75; }},
         {"(-80) Less Accurate", [&]() { rssiThreshold = -80; }},
     };
