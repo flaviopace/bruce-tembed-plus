@@ -396,7 +396,7 @@ void initCC1101once(SPIClass *SSPI) {
     return;
 }
 
-void setMHZ(float frequency) {
+void setMHZ(float frequency, int antennaMs) {
     if (frequency > 928 || frequency < 280) {
         frequency = 433.92;
         Serial.println("Frequency out of band");
@@ -423,17 +423,17 @@ void setMHZ(float frequency) {
             digitalWrite(CC1101_SW1_PIN, HIGH);
             digitalWrite(CC1101_SW0_PIN, LOW);
             antenna = 0;
-            vTaskDelay(10 / portTICK_PERIOD_MS); // time to settle the antenna signal
+            vTaskDelay(antennaMs / portTICK_PERIOD_MS); // time to settle the antenna signal
         } else if (frequency > 350 && frequency < 468 && antenna != 1 && change) {
             digitalWrite(CC1101_SW1_PIN, HIGH);
             digitalWrite(CC1101_SW0_PIN, HIGH);
             antenna = 1;
-            vTaskDelay(10 / portTICK_PERIOD_MS); // time to settle the antenna signal
+            vTaskDelay(antennaMs / portTICK_PERIOD_MS); // time to settle the antenna signal
         } else if (frequency > 778 && antenna != 2 && change) {
             digitalWrite(CC1101_SW1_PIN, LOW);
             digitalWrite(CC1101_SW0_PIN, HIGH);
             antenna = 2;
-            vTaskDelay(10 / portTICK_PERIOD_MS); // time to settle the antenna signal
+            vTaskDelay(antennaMs / portTICK_PERIOD_MS); // time to settle the antenna signal
         }
 #endif
 #ifdef CAP_CC1101_SW0_PIN

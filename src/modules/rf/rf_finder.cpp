@@ -5,6 +5,7 @@
 #include "rf_alert.h"
 #include "record.h"
 #include "rf_history.h"
+#include "rf_quick.h"
 #include "rf_scan.h"
 #include "rf_utils.h"
 #include <globals.h>
@@ -17,6 +18,10 @@
 #define NEAR_STEPS 5 // of FINDER_WIDE_STEP on each side
 #define NEAR_PASSES 5
 #define NEAR_LOSS 4 // dB a carrier may lose in the narrow filter; wideband splatter loses about 10
+#define FINDER_NEAR_PASSES 5 // visits to the steps around a hit: the strongest one may have been in a pause
+#define FINDER_AGAIN 5        // dB below the threshold where the same signal is recognised
+#define FINDER_EXACT_LOSS 10  // dB the exact measure may lose; more: the press was already over
+#define FINDER_SHOW_MS 500    // between two updates of the noise on the screen
 #define FINDER_HISTORY 5
 #define FINDER_SAME_MHZ 0.05f // readings closer than this are the same transmitter
 #define HARMONIC_FROM_MHZ 779.f // below this a harmonic would come from under 280 MHz
@@ -30,6 +35,7 @@
 #define FIXED_JUMP 3.0f     // MHz between two readings of a wide transmitter
 #define FIXED_WIDTH_MAX 35.f // MHz, the readings on a wide transmitter move this much
 #define FIXED_SILENT_SWEEPS 3
+#define FIXED_SILENT_MS 3000 // and at least this long: a sweep can be very short
 #define FIXED_MAX 8
 #define FINDER_TOO_CLOSE -35 // dBm, the receiver starts to overload
 #define HUNT_PRIORITY_EVERY 24 // hops between two visits to the priority frequencies, about 0.2 s
@@ -292,14 +298,14 @@ namespace {
 // What Frequency Finder sweeps, in the order of its menu.
 enum FinderSearch {
     SEARCH_FAST,   // the bands used by remotes in Europe, without holes except is_antenna_band()
-    SEARCH_LOW,    // only 280-348 MHz: less than half the time, so a short press is heard more often
+    SEARCH_LOW,    // only 280-348 MHz: half the time of Fast, for very short presses
     SEARCH_ALL,    // every frequency the radio can tune, mobile phones included
     SEARCH_COMMON, // only the predefined frequencies
     SEARCH_COUNT
 };
 const char *const finderSearchNames[SEARCH_COUNT] = {"Fast", "Low", "All MHz", "Common"};
 
-// No noise was heard above -74 in the low band, so weaker remotes can be believed there.
+// The low band is quieter, so weaker remotes can be believed there.
 static int default_threshold(int search) { return search == SEARCH_LOW ? -70 : RF_HUNT_THRESHOLD; }
 
 // The antennas of the mobile phones, always on the air: several operators side by side, so the whole band is
@@ -337,6 +343,7 @@ public:
         for (Stretch &entry : list)
             if (entry.from <= 0) place = &entry;
         *place = current;
+        place->onAirAt = now;
         latest = to - from < 0.5f ? String(mhz, 2) : String(from, 1) + "-" + String(to, 1);
         current = Stretch();
         return true;
@@ -349,7 +356,9 @@ public:
             if (entry.from <= 0 || mhz <= entry.from - FIXED_SPAN || mhz >= entry.to + FIXED_SPAN) continue;
             covered = true;
             // A little below the threshold too, or a level that swings around it would come back every time.
-            if (rssi > max(threshold - 10, -76)) entry.onAir = true;
+            if (rssi <= max(threshold - 10, -76)) continue;
+            entry.onAir = true;
+            entry.onAirAt = millis();
         }
         return covered;
     }
@@ -359,7 +368,8 @@ public:
         for (Stretch &entry : list) {
             if (entry.from <= 0) continue;
             if (entry.onAir) entry.silentSweeps = 0;
-            else if (++entry.silentSweeps >= FIXED_SILENT_SWEEPS) entry = Stretch();
+            else if (++entry.silentSweeps >= FIXED_SILENT_SWEEPS && millis() - entry.onAirAt > FIXED_SILENT_MS)
+                entry = Stretch();
             entry.onAir = false;
         }
         bool any = false;
@@ -372,6 +382,7 @@ private:
         float from = 0.f, to = 0.f; // MHz
         bool onAir = false;
         int silentSweeps = 0;
+        unsigned long onAirAt = 0;
     };
     Stretch list[FIXED_MAX];
     Stretch current; // where the current transmitter was heard so far
@@ -382,7 +393,12 @@ struct Finder {
     int threshold = RF_HUNT_THRESHOLD;
     FixedSignals fixed;
     RfReading shown;
-    RfReading strongest; // of the last sweep, also below the threshold
+    RfReading strongest; // of the last sweeps, also below the threshold
+    RfReading noise;     // the same, not shown yet
+    unsigned long shownAt = 0;
+    RfQuickHop quick;
+    int stepsOf = -1; // search the steps were prepared for
+    bool again = false; // the last hit was heard more than once
     int peakRssi = 0;    // of the transmitter in `shown`
     bool live = false;
     int search = SEARCH_FAST;
@@ -396,43 +412,73 @@ struct Finder {
 
     static bool interrupted() { return EscPress || SelPress; }
 
-    RfReading coarse() {
-        RfReading best;
-        for (int i = range_limits[3][0]; i <= range_limits[3][1] && !interrupted(); i++) {
-            alert.tick();
-            rf_hop(subghz_frequency_list[i], i == range_limits[3][0] ? RF_HUNT_BW : 0);
-            int rssi = rf_level(2);
-            if (fixed.covers(subghz_frequency_list[i], rssi, threshold)) continue;
-            if (rssi > best.rssi) best = {subghz_frequency_list[i], rssi};
+    void prepare() {
+        if (stepsOf == search) return;
+        stepsOf = search;
+        std::vector<float> steps;
+        if (search == SEARCH_COMMON) {
+            for (int i = range_limits[3][0]; i <= range_limits[3][1]; i++) steps.push_back(subghz_frequency_list[i]);
+        } else {
+            // Whole bands, for remotes off the predefined list.
+            const bool all = search == SEARCH_ALL;
+            const float bands[][2] = {
+                {280.f, 348.f}, {387.f, 464.f}, {all ? 779.f : 863.f, all ? 928.f : 870.f}
+            };
+            for (const auto &band : bands) {
+                for (float mhz = band[0]; mhz <= band[1]; mhz += FINDER_WIDE_STEP)
+                    if (all || !is_antenna_band(mhz)) steps.push_back(mhz);
+                if (search == SEARCH_LOW) break;
+            }
         }
-        if (!interrupted()) fixed.swept();
+        const unsigned long start = millis();
+        quick.setSteps(steps);
+        Serial.printf("Finder: %u steps ready in %lu ms\n", (unsigned)quick.size(), millis() - start);
+    }
+
+    // The strongest step of a sweep. Above the threshold it stops early and looks around that step.
+    RfReading sweep() {
+        prepare();
+        quick.refreshNext();
+        RfReading best;
+        int at = 0, tail = 0;
+        const int count = quick.size();
+        for (int i = 0; i < count && !interrupted(); i++) {
+            alert.tick();
+            if (i % 64 == 63) vTaskDelay(1); // leaves some time to the other tasks
+            const int rssi = quick.read(i);
+            if (fixed.covers(quick.mhz(i), rssi, threshold)) continue;
+            if (rssi > best.rssi) {
+                best = {quick.mhz(i), rssi};
+                at = i;
+            }
+            if (best.rssi >= threshold && ++tail > FINDER_WIDE_TAIL) break;
+        }
+        again = false;
+        if (best.rssi < threshold) {
+            if (!interrupted()) fixed.swept();
+            return best;
+        }
+        for (int pass = 0; pass < FINDER_NEAR_PASSES && !interrupted(); pass++) {
+            for (int i = max(0, at - NEAR_STEPS); i <= min(count - 1, at + NEAR_STEPS); i++) {
+                const int rssi = quick.read(i);
+                if (fixed.covers(quick.mhz(i), rssi, threshold)) continue;
+                if (rssi >= threshold - FINDER_AGAIN) again = true;
+                if (rssi > best.rssi) best = {quick.mhz(i), rssi};
+            }
+        }
         return best;
     }
 
-    // Whole bands, for remotes off the predefined list.
-    RfReading wide() {
-        const bool all = search == SEARCH_ALL;
-        const float bands[][2] = {
-            {280.f, 348.f}, {387.f, 464.f}, {all ? 779.f : 863.f, all ? 928.f : 870.f}
-        };
-        RfReading best;
-        bool filterSet = false;
-        int tail = 0;
-        for (const auto &band : bands) {
-            if (search == SEARCH_LOW && &band != bands) break;
-            for (float mhz = band[0]; mhz <= band[1] && !interrupted(); mhz += FINDER_WIDE_STEP) {
-                if (!all && is_antenna_band(mhz)) continue;
-                alert.tick();
-                rf_hop(mhz, filterSet ? 0 : RF_HUNT_BW);
-                filterSet = true;
-                int rssi = rf_level(2);
-                if (fixed.covers(mhz, rssi, threshold)) continue;
-                if (rssi > best.rssi) best = {mhz, rssi};
-                if (best.rssi >= threshold && ++tail > FINDER_WIDE_TAIL) return best;
-            }
-        }
-        if (!interrupted()) fixed.swept();
-        return best;
+    // Exact frequency of a hit. A flash that is not heard a second time is not a remote.
+    RfReading confirm(const RfReading &rough) {
+        const RfReading exact = quick.fine(rough.mhz);
+        const bool measured = exact.rssi >= rough.rssi - FINDER_EXACT_LOSS;
+        Serial.printf(
+            "Hit: %.2f %d dBm, exact %.2f %d dBm%s\n",
+            rough.mhz, rough.rssi, exact.mhz, exact.rssi, measured ? "" : again ? ", short press" : ", flash: ignored"
+        );
+        if (measured) return {exact.mhz, max(exact.rssi, rough.rssi)};
+        return again ? rough : RfReading();
     }
 
     void remember(float mhz) {
@@ -585,25 +631,22 @@ struct Finder {
         while (true) {
             if (check(EscPress)) break;
             if (check(SelPress)) {
+                quick.release();
                 deinitRfModule();
                 if (!menu() || !initRfModule("rx", 433.92f)) break;
+                quick.lost();
                 live = false;
                 draw();
                 continue;
             }
             // Follow the current transmitter, otherwise search every band.
             RfReading found;
-            if (live) found = rf_measure_fine(shown.mhz);
+            const bool wasLive = live;
+            if (live) found = quick.fine(shown.mhz);
             else {
-                found = search == SEARCH_COMMON ? coarse() : wide();
-                strongest = found;
-                if (found.rssi >= threshold) {
-                    // The narrow filter may miss the burst: keep the rough value then.
-                    RfReading exact = rf_measure_fine(found.mhz);
-                    if (exact.rssi >= threshold) found = exact;
-                }
-                if (strongest.rssi > threshold - 20)
-                    Serial.println("Sweep: " + String(strongest.mhz) + " " + String(strongest.rssi) + "dBm");
+                found = sweep();
+                if (found.rssi > noise.rssi) noise = found;
+                if (found.rssi >= threshold && !interrupted()) found = confirm(found);
             }
             if (interrupted()) continue;
             // The fine measure can slide there from next to it.
@@ -621,6 +664,7 @@ struct Finder {
                 }
                 if (real.mhz <= 0 && harmonicChecks < HARMONIC_CHECKS) {
                     harmonicChecks++;
+                    quick.release();
                     if (harmonic_of(found, threshold, real))
                         Serial.println("Finder: " + String(found.mhz) + " may be a harmonic of " + String(real.mhz));
                 }
@@ -639,8 +683,15 @@ struct Finder {
                     live = false;
                 }
             }
+            if (!live && !wasLive && millis() - shownAt < FINDER_SHOW_MS) continue;
+            shownAt = millis();
+            strongest = noise;
+            noise = RfReading();
+            if (strongest.rssi > threshold - 20)
+                Serial.println("Sweep: " + String(strongest.mhz) + " " + String(strongest.rssi) + "dBm");
             draw();
         }
+        quick.release();
         deinitRfModule();
     }
 };

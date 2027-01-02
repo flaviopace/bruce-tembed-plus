@@ -26,7 +26,7 @@ bool initRfModule(String mode = "", float frequency = 0);
 void deinitRfModule();
 void initCC1101once(SPIClass *SSPI);
 
-void setMHZ(float frequency);
+void setMHZ(float frequency, int antennaMs = 10); // antennaMs = wait after switching the antenna
 
 // Uses the fixed-frequency radio profile for this session only, without saving a
 // fixed frequency in the configuration. Takes effect on the next initRfModule().

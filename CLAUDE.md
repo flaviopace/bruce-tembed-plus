@@ -59,10 +59,15 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
 - `src/core/menu_items/RFMenu.cpp`: RF primo menu, con `My Remotes`, `Analyze` e `More`.
 - `src/modules/rf/rf_remotes.*`: **My Remotes**, i `.sub` di `/BruceRF` inviati con un clic (20 ripetizioni per i codici
   fissi). `Edit` rinomina ed elimina. Per i rolling code chiede conferma.
+- `src/modules/rf/rf_quick.*`: salti veloci (circa 0,4 ms invece di 3), usati solo da Frequency Finder. La calibrazione di ogni
+  passo si fa una volta e si riscrive a ogni visita; `refreshNext()` ne rifà una a ogni giro, per seguire la temperatura.
+  Con i registri normali il livello è falso (circa -75 dovunque) per 2 ms dopo ogni salto: serve `AGCCTRL2` = 0x80 (non
+  `AGCCTRL0`), e allora è vero dopo 0,2 ms. Prima di usare `rf_hop()` altrove chiamare `release()`, dopo `initRfModule()` `lost()`.
+  Una lettura che non si ripete entro circa 80 ms è un lampo (`flash: ignored`), non un telecomando.
 - `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`. `Search` = `Fast` (predefinito: 280-348, 387-464
   e 863-870 MHz senza buchi), `All MHz` (anche il resto di 779-928, cellulari compresi) o `Common` (solo le predefinite).
-  `Low` (solo 280-348 MHz, soglia -70 perché lì il rumore è più basso) fa un giro in
-  circa 0,4 s: per le pressioni brevi, ma non sente 433,92. Gli altri: 0,8 s, 1,5 s e 0,2 s. `Fast` salta 390,4-395 MHz (`is_antenna_band()`): lì si sentono solo le antenne
+  `Low` (solo 280-348 MHz, soglia
+  -70 perché lì il rumore è più basso) non sente 433,92. Un giro: `Fast` circa 0,11 s, `Low` 0,06 s (misurati sul prototipo). `Fast` salta 390,4-395 MHz (`is_antenna_band()`): lì si sentono solo le antenne
   fisse dei servizi di emergenza (TETRA), che bloccherebbero la ricerca. 390,00 resta, per i telecomandi americani.
   Accanto alla frequenza i dBm: dal vivo mentre il segnale c'è, poi il valore più forte, che resta sullo schermo.
   Un segnale acceso da più di 8 s non è un telecomando: viene messo da parte (`FixedSignals`) finché non tace, così anche
