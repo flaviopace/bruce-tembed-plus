@@ -200,6 +200,34 @@ conflicts = [
         r'#define RFAL_NFCA_N_RETRANS         2U',
         '#define RFAL_NFCA_N_RETRANS         4U'
     ),
+    # CC1101 driver: the radio shares its bus with the display and the SD card. It was selected before
+    # having the bus and released the bus before being deselected, so it took the data of the others for
+    # its own. It also closed the transaction of another task (a setting saved from the serial port while
+    # the radio is in use), which restarts the board: "assert failed: xTaskPriorityDisinherit".
+    (
+        ".pio/libdeps/*/SmartRC-CC1101-Driver-Lib/ELECHOUSE_CC1101_SRC_DRV.cpp",
+        r'(?s)void ELECHOUSE_CC1101::SpiStart\(void\)\s*\{\s*//End transaction.*?\n\}',
+        'static TaskHandle_t cc_bus_owner = NULL; // changed only while holding the bus\n'
+        'void ELECHOUSE_CC1101::SpiStart(void)\n'
+        '{\n'
+        '  digitalWrite(SS_PIN, HIGH);\n'
+        '  // Reset() starts again inside Init(): close only our own transaction\n'
+        '  if (cc_bus_owner == xTaskGetCurrentTaskHandle()) { cc_bus_owner = NULL; cc_spi->endTransaction(); }\n'
+        '  if(_begin_end_logic) cc_spi->end();\n'
+        '  if(_begin_end_logic) cc_spi->begin(SCK_PIN,MISO_PIN,MOSI_PIN,SS_PIN);\n'
+        '  cc_spi->beginTransaction(SPISettings(2000000, MSBFIRST, SPI_MODE0));\n'
+        '  cc_bus_owner = xTaskGetCurrentTaskHandle();\n'
+        '  digitalWrite(SS_PIN, LOW);\n'
+        '}'
+    ),
+    (
+        ".pio/libdeps/*/SmartRC-CC1101-Driver-Lib/ELECHOUSE_CC1101_SRC_DRV.cpp",
+        r'(?s)// disable SPI\s*cc_spi->endTransaction\(\);\s*digitalWrite\(SS_PIN, HIGH\);',
+        '// deselect, then leave the bus\n'
+        '  digitalWrite(SS_PIN, HIGH);\n'
+        '  cc_bus_owner = NULL;\n'
+        '  cc_spi->endTransaction();'
+    ),
 ]
 
 for file_pattern, search, replace in conflicts:

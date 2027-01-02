@@ -8,7 +8,6 @@
 #include "rf_quick.h"
 #include "rf_scan.h"
 #include "rf_utils.h"
-#include <WiFi.h>
 #include <globals.h>
 
 #define FINDER_FINE_BW 58.0f
@@ -23,6 +22,7 @@
 #define FINDER_AGAIN 5        // dB below the threshold where the same signal is recognised
 #define FINDER_EXACT_LOSS 10  // dB the exact measure may lose; more: the press was already over
 #define FINDER_STALE_READS 12 // visits to a step that the exact measure did not hear, about 5 ms
+#define FINDER_THRESHOLD -70  // dBm, for Fast and Low. The noise of the quick hops stays below -75
 #define FINDER_SHOW_MS 500    // between two updates of the noise on the screen
 #define FINDER_HISTORY 5
 #define FINDER_SAME_MHZ 0.05f // readings closer than this are the same transmitter
@@ -307,8 +307,10 @@ enum FinderSearch {
 };
 const char *const finderSearchNames[SEARCH_COUNT] = {"Fast", "Low", "All MHz", "Common"};
 
-// The low band is quieter, so weaker remotes can be believed there.
-static int default_threshold(int search) { return search == SEARCH_LOW ? -70 : RF_HUNT_THRESHOLD; }
+// The other two also hear the phones and the services: there a weak signal is rarely a remote.
+static int default_threshold(int search) {
+    return search == SEARCH_FAST || search == SEARCH_LOW ? FINDER_THRESHOLD : RF_HUNT_THRESHOLD;
+}
 
 // The antennas of the mobile phones, always on the air: several operators side by side, so the whole band is
 // set aside at once.
@@ -316,21 +318,17 @@ static const float phone_antennas[][2] = {{758.f, 821.f}, {925.f, 960.f}};
 
 // Places where something is always heard a little above the threshold, now and then, and no remote is
 // expected. Only a strong signal is believed there.
-struct NoisyPlace {
-    float from, to;
-    bool ownWifi; // only while the WiFi of this board is on
-};
-static const NoisyPlace noisy_places[] = {
-    {398.4f, 401.6f, true}, // made by the board: readings wander from 399.1 to 400.6, never above -66
-    {phone_antennas[0][0], phone_antennas[0][1], false},
-    {phone_antennas[1][0], phone_antennas[1][1], false},
+static const float noisy_places[][2] = {
+    {398.4f, 401.6f}, // probably made by the board: readings wander from 399.1 to 400.6, never above -66
+    {phone_antennas[0][0], phone_antennas[0][1]},
+    {phone_antennas[1][0], phone_antennas[1][1]},
 };
 #define NOISY_PLACE_MIN -55 // dBm
 
 static bool is_noise(float mhz, int rssi) {
     if (rssi >= NOISY_PLACE_MIN) return false;
-    for (const NoisyPlace &place : noisy_places)
-        if (mhz >= place.from && mhz <= place.to) return !place.ownWifi || WiFi.getMode() != WIFI_MODE_NULL;
+    for (const auto &place : noisy_places)
+        if (mhz >= place[0] && mhz <= place[1]) return true;
     return false;
 }
 
@@ -412,7 +410,7 @@ private:
 };
 
 struct Finder {
-    int threshold = RF_HUNT_THRESHOLD;
+    int threshold = default_threshold(SEARCH_FAST);
     FixedSignals fixed;
     RfReading shown;
     RfReading strongest; // of the last sweeps, also below the threshold
@@ -465,9 +463,13 @@ struct Finder {
         RfReading best;
         int at = 0, tail = 0;
         const int count = quick.size();
-        for (int i = 0; i < count && !interrupted(); i++) {
+        // From a different step each time: with regular visits a remote that repeats its code at the same
+        // pace is always found in its pauses.
+        const int first = count ? esp_random() % count : 0;
+        for (int n = 0; n < count && !interrupted(); n++) {
+            const int i = (first + n) % count;
             alert.tick();
-            if (i % 64 == 63) vTaskDelay(1); // leaves some time to the other tasks
+            if (n % 64 == 63) vTaskDelay(1); // leaves some time to the other tasks
             const int rssi = quick.read(i);
             if (fixed.covers(quick.mhz(i), rssi, threshold) || is_noise(quick.mhz(i), rssi)) continue;
             if (rssi > best.rssi) {
