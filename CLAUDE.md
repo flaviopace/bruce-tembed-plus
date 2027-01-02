@@ -64,6 +64,11 @@ Funzioni escluse con `FORK_SLIM` e `build_src_filter` in `boards/lilygo-t-embed-
   Con i registri normali il livello è falso (circa -75 dovunque) per 2 ms dopo ogni salto: serve `AGCCTRL2` = 0x80 (non
   `AGCCTRL0`), e allora è vero dopo 0,2 ms. Prima di usare `rf_hop()` altrove chiamare `release()`, dopo `initRfModule()` `lost()`.
   Una lettura che non si ripete entro circa 80 ms è un lampo (`flash: ignored`), non un telecomando.
+  `noisy_places` (rf_finder.cpp): a 400 MHz il rumore viene quasi certamente dalla scheda, con il WiFi acceso; a 758-821 e 925-960 dai ripetitori
+  dei cellulari. Lì vale solo un segnale da -55 dBm in su.
+  Radio e schermo usano lo stesso bus SPI: non disegnare da un altro task mentre il Finder cerca (`wifi on` dalla seriale lo
+  fa). Una volta, dopo `wifi off` e `wifi on`, la banda bassa ha dato letture finte a -17 dBm; causa non certa, non riprodotta.
+  `isStale()` le riconosce e `restart()` riavvia la radio, senza scrivere né mandare niente.
 - `src/modules/rf/rf_finder.*`: Frequency Finder e `rf_hop()`. `Search` = `Fast` (predefinito: 280-348, 387-464
   e 863-870 MHz senza buchi), `All MHz` (anche il resto di 779-928, cellulari compresi) o `Common` (solo le predefinite).
   `Low` (solo 280-348 MHz, soglia

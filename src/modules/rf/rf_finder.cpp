@@ -8,6 +8,7 @@
 #include "rf_quick.h"
 #include "rf_scan.h"
 #include "rf_utils.h"
+#include <WiFi.h>
 #include <globals.h>
 
 #define FINDER_FINE_BW 58.0f
@@ -21,6 +22,7 @@
 #define FINDER_NEAR_PASSES 5 // visits to the steps around a hit: the strongest one may have been in a pause
 #define FINDER_AGAIN 5        // dB below the threshold where the same signal is recognised
 #define FINDER_EXACT_LOSS 10  // dB the exact measure may lose; more: the press was already over
+#define FINDER_STALE_READS 12 // visits to a step that the exact measure did not hear, about 5 ms
 #define FINDER_SHOW_MS 500    // between two updates of the noise on the screen
 #define FINDER_HISTORY 5
 #define FINDER_SAME_MHZ 0.05f // readings closer than this are the same transmitter
@@ -312,6 +314,26 @@ static int default_threshold(int search) { return search == SEARCH_LOW ? -70 : R
 // set aside at once.
 static const float phone_antennas[][2] = {{758.f, 821.f}, {925.f, 960.f}};
 
+// Places where something is always heard a little above the threshold, now and then, and no remote is
+// expected. Only a strong signal is believed there.
+struct NoisyPlace {
+    float from, to;
+    bool ownWifi; // only while the WiFi of this board is on
+};
+static const NoisyPlace noisy_places[] = {
+    {398.4f, 401.6f, true}, // made by the board: readings wander from 399.1 to 400.6, never above -66
+    {phone_antennas[0][0], phone_antennas[0][1], false},
+    {phone_antennas[1][0], phone_antennas[1][1], false},
+};
+#define NOISY_PLACE_MIN -55 // dBm
+
+static bool is_noise(float mhz, int rssi) {
+    if (rssi >= NOISY_PLACE_MIN) return false;
+    for (const NoisyPlace &place : noisy_places)
+        if (mhz >= place.from && mhz <= place.to) return !place.ownWifi || WiFi.getMode() != WIFI_MODE_NULL;
+    return false;
+}
+
 // Transmitters that never stop, such as the antennas of the mobile phones: the Finder would follow them and
 // never look for a remote. They are set aside until they go silent. Some are several MHz wide, and their
 // strongest point moves all the time: what counts is the stretch where the readings fall.
@@ -399,6 +421,7 @@ struct Finder {
     RfQuickHop quick;
     int stepsOf = -1; // search the steps were prepared for
     bool again = false; // the last hit was heard more than once
+    int hitStep = 0;    // where it was the strongest
     int peakRssi = 0;    // of the transmitter in `shown`
     bool live = false;
     int search = SEARCH_FAST;
@@ -446,7 +469,7 @@ struct Finder {
             alert.tick();
             if (i % 64 == 63) vTaskDelay(1); // leaves some time to the other tasks
             const int rssi = quick.read(i);
-            if (fixed.covers(quick.mhz(i), rssi, threshold)) continue;
+            if (fixed.covers(quick.mhz(i), rssi, threshold) || is_noise(quick.mhz(i), rssi)) continue;
             if (rssi > best.rssi) {
                 best = {quick.mhz(i), rssi};
                 at = i;
@@ -458,15 +481,36 @@ struct Finder {
             if (!interrupted()) fixed.swept();
             return best;
         }
+        hitStep = at;
         for (int pass = 0; pass < FINDER_NEAR_PASSES && !interrupted(); pass++) {
             for (int i = max(0, at - NEAR_STEPS); i <= min(count - 1, at + NEAR_STEPS); i++) {
                 const int rssi = quick.read(i);
-                if (fixed.covers(quick.mhz(i), rssi, threshold)) continue;
+                if (fixed.covers(quick.mhz(i), rssi, threshold) || is_noise(quick.mhz(i), rssi)) continue;
                 if (rssi >= threshold - FINDER_AGAIN) again = true;
-                if (rssi > best.rssi) best = {quick.mhz(i), rssi};
+                if (rssi <= best.rssi) continue;
+                best = {quick.mhz(i), rssi};
+                hitStep = i;
             }
         }
         return best;
+    }
+
+    // True when a step still reads as strong as before, but the exact measure, which calibrates the radio
+    // again, has just heard nothing there: the saved calibration is not valid any more.
+    bool isStale(const RfReading &rough) {
+        for (int i = 0; i < FINDER_STALE_READS; i++)
+            if (quick.read(hitStep) >= rough.rssi - FINDER_EXACT_LOSS) return true;
+        return false;
+    }
+
+    // Starts the radio from scratch, as when the Finder is opened.
+    bool restart() {
+        Serial.println("Finder: readings not possible, the radio starts again");
+        quick.release();
+        deinitRfModule();
+        quick.lost();
+        stepsOf = -1;
+        return initRfModule("rx", 433.92f);
     }
 
     // Exact frequency of a hit. A flash that is not heard a second time is not a remote.
@@ -478,7 +522,12 @@ struct Finder {
             rough.mhz, rough.rssi, exact.mhz, exact.rssi, measured ? "" : again ? ", short press" : ", flash: ignored"
         );
         if (measured) return {exact.mhz, max(exact.rssi, rough.rssi)};
-        return again ? rough : RfReading();
+        if (!again) return RfReading();
+        if (isStale(rough)) {
+            restart();
+            return RfReading();
+        }
+        return rough;
     }
 
     void remember(float mhz) {
@@ -651,6 +700,7 @@ struct Finder {
             if (interrupted()) continue;
             // The fine measure can slide there from next to it.
             if (search == SEARCH_FAST && is_antenna_band(found.mhz)) found = RfReading();
+            if (is_noise(found.mhz, found.rssi)) found = RfReading();
 
             const bool sameSignal = live && fabsf(found.mhz - shown.mhz) < FINDER_FINE_SPAN;
             live = found.rssi >= threshold;
